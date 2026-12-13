@@ -35,6 +35,11 @@
   main{max-width:1100px;margin:0 auto;padding:24px 20px 60px}
 
   .saisie{background:#fff;border-radius:10px;border-left:5px solid var(--ocre);box-shadow:0 1px 4px rgba(15,34,56,.10);padding:18px 20px;margin-bottom:22px}
+  /* 13/12/2026 (JFD, comme HISTO) : saisie repliée après le lancement, une ligne de rappel la rouvre */
+  #saisie-repliee{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:#fff;border-radius:10px;border-left:5px solid var(--ocre);box-shadow:0 1px 4px rgba(15,34,56,.10);padding:12px 18px;margin-bottom:22px}
+  #saisie-repliee[hidden]{display:none}
+  #saisie-resume{flex:1;min-width:220px}
+  main.replie > section.saisie{display:none !important}
   .saisie .titrecarte{display:flex;align-items:center;gap:10px;margin-bottom:14px}
   .badge{background:var(--canard);color:#fff;border-radius:50%;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
   .titrecarte b{font-size:16px;color:var(--nuit)}
@@ -184,6 +189,7 @@
 </header>
 
 <main>
+  <div id="saisie-repliee" hidden><span id="saisie-resume"></span><button class="secondaire" id="btn-deplier" type="button">Modifier la recherche</button></div>
   <section class="saisie">
     <div class="titrecarte"><span class="badge">1</span><b>Ajouter une parcelle</b></div>
     <div class="ligne">
@@ -1076,8 +1082,23 @@ function agreger(g){
            prefixes: [...new Set(items.map(x => x.p.prefixe).filter(x => x && x !== '000'))] };
 }
 
+/* 13/12/2026 (JFD) : comme HISTO, la saisie (carte 1, liste collée, liste à analyser) se replie au lancement */
+function replierSaisie(parcelles){
+  const communes = [...new Set(parcelles.map(p => p.nom).filter(Boolean))];
+  const liste = parcelles.slice(0, 6).map(p => (p.section + ' ' + parseInt(p.numero, 10)).trim()).join(', ') + (parcelles.length > 6 ? '…' : '');
+  const n = parcelles.length;
+  $('saisie-resume').textContent = n + ' parcelle' + (n > 1 ? 's' : '') + ' analysée' + (n > 1 ? 's' : '') + (communes.length ? ' — ' + communes.slice(0, 3).join(', ') + (communes.length > 3 ? '…' : '') : '') + (liste ? ' : ' + liste : '');
+  $('saisie-repliee').hidden = false;
+  document.querySelector('main').classList.add('replie');
+}
+function deplierSaisie(){
+  document.querySelector('main').classList.remove('replie');
+  $('saisie-repliee').hidden = true;
+}
+$('btn-deplier').onclick = () => { deplierSaisie(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 $('lancer').onclick = async () => {
   const parcelles = LISTE.filter(r => r.statut === 'ok');
+  if (parcelles.length) replierSaisie(parcelles);
   $('resultats').innerHTML = '';
   cartesEnAttente.length = 0;
   ANALYSES.length = 0;
