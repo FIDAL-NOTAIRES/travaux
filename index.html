@@ -2146,5 +2146,20 @@ $('expWord').onclick = async () => {
 })();
 </script>
 
+<script>
+/* 13/12/2026 — FIDAL Test : valeurs d'exemple reçues du lanceur (bouton « Essayer avec ces valeurs »).
+   L'adresse porte ?essai={"champ":"valeur"} ; seuls les champs listés ici sont remplis, rien n'est lancé à la place de l'utilisateur. */
+(function(){
+  var v = null; try{ v = JSON.parse(new URLSearchParams(location.search).get("essai") || "null"); }catch(e){}
+  if(!v || typeof v !== "object") return;
+  function poser(id){ var el = document.getElementById(id), t = v[id]; if(!el || typeof t !== "string" || !t) return null;
+    el.value = t.slice(0, 300); el.dispatchEvent(new Event("input", {bubbles:true})); return el; }
+  function attendre(sel, fait, n){ var x = document.querySelector(sel); if(x) return fait(x); if((n || 0) < 40) setTimeout(function(){ attendre(sel, fait, (n || 0) + 1); }, 200); }
+  function lancer(){
+    var c = poser("colle"); if(c) c.scrollIntoView({block:"center"});
+  }
+  if(document.readyState === "complete") setTimeout(lancer, 400); else window.addEventListener("load", function(){ setTimeout(lancer, 400); });
+})();
+</script>
 </body>
 </html>
