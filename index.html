@@ -148,6 +148,31 @@
   footer .filet{border-top:1px solid #d5dbe2;padding-top:12px}
   @media print{.saisie,header .peri,.actions,.fonds,.exportsbar{display:none}body{background:#fff}}
 </style>
+<script>
+/* 13/12/2026 (JFD) — FIDAL Test : ERREURS NOTÉES AU JOURNAL. Chaque erreur affichée par l'outil (et toute
+   erreur imprévue de la page) est signalée à FIDAL Test, qui l'inscrit dans son journal avec le testeur
+   connecté. Le message ne part que vers le lanceur (fidal-apps.vercel.app), et seulement si l'outil a été
+   ouvert par lui (cadre ou onglet à part) ; ouvert directement, l'outil ne signale rien. Le même message
+   n'est signalé qu'une fois par minute. */
+(function () {
+  var LANCEUR = "https://fidal-apps.vercel.app", vus = {};
+  window.signalerErreurTest = function (m) {
+    try {
+      m = String(m == null ? "" : m).replace(/\s+/g, " ").trim().slice(0, 300);
+      if (!m) return;
+      var t = Date.now(); if (vus[m] && vus[m] > t - 60000) return; vus[m] = t;
+      var cible = window.parent !== window ? window.parent : window.opener;
+      if (cible) cible.postMessage({ type: "fidaltest-erreur", message: m }, LANCEUR);
+    } catch (e) {}
+  };
+  window.addEventListener("error", function (e) { if (e && e.message) window.signalerErreurTest("Erreur de la page : " + e.message); });
+  window.addEventListener("unhandledrejection", function (e) {
+    var r = e && e.reason; window.signalerErreurTest("Erreur non traitée : " + ((r && r.message) || r || ""));
+  });
+  var alerteOrigine = window.alert;
+  window.alert = function (x) { window.signalerErreurTest("Alerte : " + x); return alerteOrigine.apply(window, arguments); };
+})();
+</script>
 </head>
 <body>
 
@@ -536,7 +561,7 @@ let minuteur = null, suggestionsCourantes = [];
 async function choisirCommune(c){
   if (c.ancienne) { // ancienne commune (fusion) : résolue vers la commune actuelle + préfixe cadastral
     const r = await communeAncienne(c.ancienne.code);
-    if (!r) { $('communeInfo').innerHTML = '<span class="ko">✗ rattachement introuvable</span>'; return; }
+    if (!r) { $('communeInfo').innerHTML = '<span class="ko">✗ rattachement introuvable</span>'; if (window.signalerErreurTest) window.signalerErreurTest('rattachement introuvable'); return; }
     inseeChoisi = r.code; nomCommune = r.nom; prefixeChoisi = r.prefixe;
     $('commune').value = r.nom;
     fermerSuggestions();
@@ -865,7 +890,7 @@ async function verifierParcelle(r){
           r.msg = 'n° absent de la section ' + r.section + ' (' + nb + ' parcelles' + (ex ? ', ex. n° ' + ex : '') + ') — ' +
                   'numéro inexistant ou ANCIENNE NUMÉROTATION (renumérotation, remembrement) : vérifier sur un document récent';
         }
-      } catch { r.msg = 'parcelle introuvable au cadastre (' + ref + ') — vérifier section et numéro'; }
+      } catch { r.msg = 'parcelle introuvable au cadastre (' + ref + ') — vérifier section et numéro'; if (window.signalerErreurTest) window.signalerErreurTest(r.msg); }
     }
   } catch {
     // service indisponible : on n'invalide pas la ligne, l'analyse tranchera
