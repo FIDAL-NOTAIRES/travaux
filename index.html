@@ -209,7 +209,7 @@
 
   <section class="saisie" id="carteimport">
     <div class="titrecarte"><span class="badge">2</span><b>Ou coller / glisser une liste — ou un extrait cadastral modèle 1</b></div>
-    <textarea id="colle" placeholder="Une parcelle par ligne — commune (ou code INSEE), section, numéro.&#10;Exemples :&#10;Châtillon-sur-Chalaronne ; ZH ; 44&#10;01093&#9;ZC&#9;27&#10;ZH 43   ← sans commune : reprend celle de la ligne précédente&#10;&#10;Extrait cadastral modèle 1 : collez son texte ici, ou glissez le PDF directement sur cette zone."></textarea>
+    <textarea id="colle" placeholder="Une parcelle par ligne — commune (ou code INSEE), section, numéro.&#10;Exemples :&#10;Châtillon-sur-Chalaronne ; C ; 658&#10;01093&#9;B&#9;757&#10;C 1410   ← sans commune : reprend celle de la ligne précédente&#10;&#10;Extrait cadastral modèle 1 : collez son texte ici, ou glissez le PDF directement sur cette zone."></textarea>
     <div class="aide">Séparateurs : tabulation (Excel), point-virgule, virgule, espaces — une ligne sans commune hérite de la précédente. <b>Extrait modèle 1</b> : PDF glissé ou texte collé ; les références sont extraites puis vérifiées au cadastre (sélectionnez d'abord la commune en carte 1 si l'extrait ne la mentionne pas).</div>
     <div class="actions">
       <button class="secondaire" id="importer">Importer la liste</button>
@@ -325,8 +325,10 @@ const SITADEL = (() => {
       for (const pos of [1,2,3])
         taches.push(enFile(() => requete(jeu, {
           COMM_eq: insee,
-          ['SEC_CADASTRE'+pos+'_eq']: sec,
-          ['NUM_CADASTRE'+pos+'_eq']: num
+          // 14/12/2026 : Sitadel écrit la même section « C » ou « 0C » selon les années, et parfois le numéro
+          // sur quatre chiffres (« 0658 ») : on demande toutes les écritures d'un coup
+          ['SEC_CADASTRE'+pos+'_in']: [...new Set([sec, sec.padStart(2,'0')])].join(','),
+          ['NUM_CADASTRE'+pos+'_in']: [...new Set([num, num.padStart(4,'0')])].join(',')
         })).then(lignes => ({jeu, pos, lignes}), err => ({jeu, pos, erreur:err})));
 
     const retours = await Promise.all(taches);
