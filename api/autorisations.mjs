@@ -96,7 +96,9 @@ async function sitadel(insee, section, numero) {
   for (const jeu of JEUX) {
     for (const pos of [1, 2, 3]) {
       const p = new URLSearchParams({ size: '100', COMM_eq: insee,
-        ['SEC_CADASTRE' + pos + '_eq']: sec, ['NUM_CADASTRE' + pos + '_eq']: num });
+        // 14/12/2026 : Sitadel écrit la même section « C » ou « 0C » selon les années (et parfois « 0658 ») : toutes les écritures
+        ['SEC_CADASTRE' + pos + '_in']: [...new Set([sec, sec.padStart(2, '0')])].join(','),
+        ['NUM_CADASTRE' + pos + '_in']: [...new Set([num, num.padStart(4, '0')])].join(',') });
       taches.push(enFile(() => jget(KOUMOUL + jeu.id + '/lines?' + p))
         .then((j) => ({ jeu, lignes: (j && j.results) || [] }), () => ({ jeu, erreur: true })));
     }
