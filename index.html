@@ -201,8 +201,8 @@
       </div>
     </div>
     <div class="ligne">
-      <div class="champ"><label>Section</label><input id="sec1" class="sec" placeholder="ex. ZH" maxlength="3"></div>
-      <div class="champ"><label>N° de parcelle</label><input id="num1" class="num" placeholder="ex. 44" maxlength="5"></div>
+      <div class="champ"><label>Section</label><input id="sec1" class="sec" placeholder="ex. C" maxlength="3"></div>
+      <div class="champ"><label>N° de parcelle</label><input id="num1" class="num" placeholder="ex. 658" maxlength="5"></div>
       <div class="champ"><label>&nbsp;</label><button class="secondaire" id="ajouterListe">+ Ajouter à la liste</button></div>
     </div>
   </section>
@@ -2204,7 +2204,20 @@ $('expWord').onclick = async () => {
     el.value = t.slice(0, 300); el.dispatchEvent(new Event("input", {bubbles:true})); return el; }
   function attendre(sel, fait, n){ var x = document.querySelector(sel); if(x) return fait(x); if((n || 0) < 40) setTimeout(function(){ attendre(sel, fait, (n || 0) + 1); }, 200); }
   function lancer(){
-    var c = poser("colle"); if(c) c.scrollIntoView({block:"center"});
+    /* 14/12/2026 (JFD) : l'exemple se pose dans la carte 1 — commune choisie dans la liste, section et numéro remplis ;
+       il reste à cliquer « + Ajouter à la liste ». La carte 2 (liste collée) reste possible si le lanceur l'envoie. */
+    var cm = poser("commune");
+    if(cm){
+      var voulu = cm.value.trim().toLowerCase();
+      attendre("#suggestions div[data-i]", function(){
+        var ds = [].slice.call(document.querySelectorAll("#suggestions div[data-i]"));
+        var d = ds.filter(function(x){ return x.textContent.toLowerCase().indexOf(voulu) >= 0; })[0] || ds[0];
+        if(d) d.dispatchEvent(new MouseEvent("mousedown", {bubbles:true, cancelable:true}));
+      });
+      poser("sec1"); poser("num1");
+      var b = document.getElementById("ajouterListe"); if(b) b.scrollIntoView({block:"center"});
+    }
+    var c = poser("colle"); if(c && !cm) c.scrollIntoView({block:"center"});
   }
   if(document.readyState === "complete") setTimeout(lancer, 400); else window.addEventListener("load", function(){ setTimeout(lancer, 400); });
 })();
