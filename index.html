@@ -46,6 +46,20 @@
   #saisie-resume{flex:1;min-width:220px}
   main.replie > section.saisie{display:none !important}
   .saisie .titrecarte{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  /* 14/12/2026 (JFD) : cadre 2 replié dès qu'une parcelle est saisie dans le cadre 1 ; sections des fiches et limites repliées par défaut */
+  #carteimport .titrecarte{cursor:pointer}
+  #carteimport .cadre-ouvrir{display:none;margin-left:auto;font-size:12.5px;color:var(--canard);font-weight:600}
+  #carteimport.replie .cadre-ouvrir{display:inline}
+  #carteimport.replie .titrecarte{margin-bottom:0}
+  #carteimport.replie > :not(.titrecarte){display:none}
+  details.repli{border-top:1px solid #e3e8ee;margin:6px 0}
+  details.repli > summary{cursor:pointer;list-style:none;margin:10px 0}
+  details.repli > summary::-webkit-details-marker{display:none}
+  details.repli > summary::after{content:"Afficher ▾";margin-left:auto;font:600 12px "Segoe UI",system-ui,sans-serif;color:var(--canard)}
+  details.repli[open] > summary::after{content:"Replier ▴"}
+  .repli-alerte:empty{display:none}
+  .repli-alerte{font:700 11.5px "Segoe UI",system-ui,sans-serif;color:#fff;background:#B25F00;border-radius:10px;padding:2px 9px}
+  footer details > summary{cursor:pointer;font-weight:700;color:var(--nuit);margin-bottom:6px}
   .badge{background:var(--canard);color:#fff;border-radius:50%;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
   .titrecarte b{font-size:16px;color:var(--nuit)}
   .ligne{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
@@ -141,8 +155,9 @@
   .fonds button.actif{background:var(--canard);color:#fff}
 
   /* ---- barre d'exports (conventions URBA : Word canard, PDF bleu nuit) ---- */
-  .exportsbar{display:none;background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(15,34,56,.10);padding:12px 16px;margin-bottom:20px;align-items:center;gap:10px;flex-wrap:wrap}
-  .exportsbar button{border:none;border-radius:7px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;color:#fff}
+  .exportsbar{display:none;background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(15,34,56,.16);border-left:6px solid var(--ocre);padding:18px 20px;margin-bottom:20px;align-items:center;gap:10px;flex-wrap:wrap}
+  .exportsbar .exp-titre{width:100%;font-family:"Source Serif 4",Georgia,serif;font-size:20px;color:var(--nuit);margin-bottom:4px}
+  .exportsbar button{border:none;border-radius:8px;padding:13px 26px;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;color:#fff}
   .exportsbar .bword{background:var(--canard)}
   .exportsbar .bword:hover{background:#2a6e75}
   .exportsbar .bpdf{background:var(--nuit)}
@@ -213,7 +228,7 @@
   </section>
 
   <section class="saisie" id="carteimport">
-    <div class="titrecarte"><span class="badge">2</span><b>Ou coller / glisser une liste — ou un extrait cadastral modèle 1</b></div>
+    <div class="titrecarte" id="cadre2-titre"><span class="badge">2</span><b>Ou coller / glisser une liste — ou un extrait cadastral modèle 1</b><span class="cadre-ouvrir">Afficher ▾</span></div>
     <textarea id="colle" placeholder="Une parcelle par ligne — commune (ou code INSEE), section, numéro.&#10;Exemples :&#10;Châtillon-sur-Chalaronne ; C ; 658&#10;01093&#9;B&#9;757&#10;C 1410   ← sans commune : reprend celle de la ligne précédente&#10;&#10;Extrait cadastral modèle 1 : collez son texte ici, ou glissez le PDF directement sur cette zone."></textarea>
     <div class="aide">Séparateurs : tabulation (Excel), point-virgule, virgule, espaces — une ligne sans commune hérite de la précédente. <b>Extrait modèle 1</b> : PDF glissé ou texte collé ; les références sont extraites puis vérifiées au cadastre (sélectionnez d'abord la commune en carte 1 si l'extrait ne la mentionne pas).</div>
     <div class="actions">
@@ -236,6 +251,7 @@
 
   <div class="chargement" id="chargement"><span class="spin"></span><span id="chargetxt">Analyse en cours…</span></div>
   <div class="exportsbar" id="exportsbar">
+    <div class="exp-titre">Générer les fiches de l’analyse</div>
     <button class="bword" id="expWord">Fiche Word</button>
     <button class="bpdf" id="expPdf">Fiche PDF</button>
     <button class="secondaire" id="expCalib" title="Copie les mesures au format tableur, pour le journal de calibrage du seuil">Journal calibrage</button>
@@ -245,14 +261,14 @@
 </main>
 
 <footer>
-  <div class="filet">
+  <div class="filet"><details><summary>Limites et sources</summary>
     <b>Limites — axe A1 (Sitadel)</b> : autorisations antérieures à 2013, DP ne créant ni logement ni surface (piscines, clôtures, ravalements, abris), demandes refusées ou en cours, au-delà de trois parcelles par autorisation — hors du champ de la source.
     <b>Une absence de ligne est une question à poser en mairie, jamais une conclusion.</b><br>
     <b>Limites — axe A3 (emprises)</b> : le plan cadastral trace l'emprise des murs, la photogrammétrie saisit ce que voit l'avion, débords de toiture compris — un écart de quelques pour cent est structurel. Décalage de millésime possible entre les deux sources. <b>Seuil de 5 % provisoire, non calibré</b> — ne pas opposer à un client avant calibrage sur parcelles connues. Un écart se présente « à instruire », jamais comme une irrégularité. La date d'apparition BD TOPO est partiellement d'origine fiscale : indice, pas preuve.
     <b>Géoréférencement</b> : certaines feuilles du plan cadastral sont décalées de plusieurs mètres par rapport à l'orthophoto (calage feuille par feuille du PCI) — un contour qui semble déporté sur la photo n'est pas une anomalie de la parcelle ; comparer les formes, pas la superposition.<br>
     Cette fiche est un document de travail interne ; elle ne fait pas foi de la régularité des constructions.
     Données : SDES / data.gouv.fr et IGN Géoplateforme, Licence Ouverte. <b>TRAVAUX v8.1</b>
-  </div>
+  </details></div>
 </footer>
 
 <script>
@@ -1102,6 +1118,19 @@ function deplierSaisie(){
   document.querySelector('main').classList.remove('replie');
   $('saisie-repliee').hidden = true;
 }
+/* 14/12/2026 — section dépliée : la carte qu'elle contient se recadre (Leaflet mesure mal une carte cachée) */
+$('resultats').addEventListener('toggle', e => {
+  if (!e.target.open) return;
+  e.target.querySelectorAll('.carte').forEach(c => { if (CARTES[c.id] && CARTES[c.id].recadrer) CARTES[c.id].recadrer(); });
+}, true);
+/* 14/12/2026 (JFD) : le cadre 2 se replie dès que le cadre 1 est rempli ; un clic sur son titre le rouvre */
+(function(){
+  const c2 = $('carteimport');
+  const cadre1 = () => ['commune', 'sec1', 'num1'].some(id => $(id) && $(id).value.trim());
+  ['commune', 'sec1', 'num1'].forEach(id => $(id) && $(id).addEventListener('input', () => { if (cadre1()) c2.classList.add('replie'); }));
+  $('cadre2-titre').addEventListener('click', () => c2.classList.toggle('replie'));
+  if (cadre1()) c2.classList.add('replie');
+})();
 $('btn-deplier').onclick = () => { deplierSaisie(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 $('lancer').onclick = async () => {
   const parcelles = LISTE.filter(r => r.statut === 'ok');
@@ -1178,6 +1207,9 @@ function fiche(g){
   const ag = agreger(g);
   const titre = ech(ag.titre);
   let corps = '';
+  /* 14/12/2026 (JFD) : chaque section (régime, autorisations, bâti réel) repliée par défaut ; pastille « à examiner » si elle porte une alerte */
+  let enSection = false;
+  const section = t => { const h = (enSection ? '</div></details>' : '') + '<details class="repli"><summary class="soustitre">' + t + '<span class="repli-alerte"></span></summary><div class="repli-corps">'; enSection = true; return h; };
 
   if (g.unite)
     corps += '<div class="encadre enc-canard"><b>Unité foncière (' + g.etiquette + ') — ' + ag.parcs.length + ' parcelles contiguës.</b>' +
@@ -1186,7 +1218,7 @@ function fiche(g){
 
   /* ===== AXE A2 — régime d'urbanisme ===== */
   const rg = ag.regime;
-  corps += '<div class="soustitre"><span class="slash">/</span> Régime d\'urbanisme <span style="font-size:11px;color:var(--bleugris);font-weight:400">(Géoportail de l\'urbanisme — documents téléversés uniquement)</span></div>';
+  corps += section('<span class="slash">/</span> Régime d\'urbanisme <span style="font-size:11px;color:var(--bleugris);font-weight:400">(Géoportail de l\'urbanisme — documents téléversés uniquement)</span>');
   if (rg.erreurs.length)
     corps += '<div class="encadre enc-carmin"><b>Régime d\'urbanisme indisponible (GPU) — à retraiter :</b> ' + rg.erreurs.map(ech).join(', ') + '.</div>';
   if (rg.documents.length || rg.zones.length || rg.sups.length || rg.rnu !== null) {
@@ -1211,7 +1243,7 @@ function fiche(g){
   }
 
   /* ===== AXE A1 ===== */
-  corps += '<div class="soustitre"><span class="slash">/</span> Autorisations d\'urbanisme <span style="font-size:11px;color:var(--bleugris);font-weight:400">(Sitadel, depuis 2013' + (g.unite ? ' — chaque autorisation une seule fois, avec les parcelles couvertes' : '') + ')</span></div>';
+  corps += section('<span class="slash">/</span> Autorisations d\'urbanisme <span style="font-size:11px;color:var(--bleugris);font-weight:400">(Sitadel, depuis 2013' + (g.unite ? ' — chaque autorisation une seule fois, avec les parcelles couvertes' : '') + ')</span>');
 
   if (ag.prefixes.length)
     corps += '<div class="encadre enc-gris"><b>Parcelle(s) d\'une ancienne commune (préfixe cadastral ' + ag.prefixes.map(ech).join(', ') + ').</b>' +
@@ -1236,7 +1268,7 @@ function fiche(g){
   }
 
   /* ===== AXE A3 ===== */
-  corps += '<div class="soustitre"><span class="slash">/</span> Bâti réel contre bâti déclaré <span style="font-size:11px;color:var(--bleugris);font-weight:400">(plan cadastral vs BD TOPO' + (g.unite ? ' — agrégé sur l\'unité' : '') + ')</span></div>';
+  corps += section('<span class="slash">/</span> Bâti réel contre bâti déclaré <span style="font-size:11px;color:var(--bleugris);font-weight:400">(plan cadastral vs BD TOPO' + (g.unite ? ' — agrégé sur l\'unité' : '') + ')</span>');
 
   if (ag.erreursA3.length)
     corps += '<div class="encadre enc-carmin"><b>Emprises indisponibles — à retraiter :</b> ' + ag.erreursA3.map(ech).join(', ') + '.</div>';
@@ -1328,6 +1360,9 @@ function fiche(g){
     cartesEnAttente.push({ id: idCarte, parcelles: ag.geos });
   }
 
+  if (enSection) corps += '</div></details>';
+  corps = corps.replace(/<details class="repli">[\s\S]*?<\/details>/g, m =>
+    /enc-orange|enc-carmin|alerte-daact/.test(m) ? m.replace('<span class="repli-alerte"></span>', '<span class="repli-alerte">à examiner</span>') : m);
   const compte = ag.autorisations.length + ' autorisation' + (ag.autorisations.length > 1 ? 's' : '') +
     (g.unite ? ' · ' + ag.parcs.length + ' parcelles' : '') +
     (ag.parcs.length ? ' · ' + ag.nbTopo + ' bât. photogrammétrie' : '');
@@ -1421,7 +1456,7 @@ function initCarte(cfg){
   document.getElementById('fonds-' + cfg.id).querySelectorAll('button').forEach(b => {
     b.onclick = () => setFond(b.dataset.fond);
   });
-  CARTES[cfg.id] = { setFond, getFond: () => actuel };
+  CARTES[cfg.id] = { setFond, getFond: () => actuel, recadrer(){ map.invalidateSize(); map.fitBounds(contour.getBounds().pad(0.6)); } };
 }
 
 /* ---------- 6. EXPORTS (conventions URBA : Word canard éditable, PDF bleu nuit direct) ---------- */
