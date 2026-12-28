@@ -530,7 +530,7 @@ function fabriqueVilleParis(turf, jget) {
   function normaliser(r, adr) {
     const e = etat(r.decision_autorite);
     const decLe = dateDecision(r);
-    const desc = String(r.description_travaux || '').replace(/\s+/g, ' ').trim();
+    const desc = vide(r.description_travaux) ? '' : String(r.description_travaux).replace(/\s+/g, ' ').trim(); // 28/12/2026 : « None » écrit par la Ville = pas de description
     return {
       numero: String(r.numero_dossier || '').trim().replace(/^[A-Z]{2}\s+/i, '') || '?', // le type est porté à part
       cle: cleDossier(r.numero_dossier),
@@ -840,6 +840,17 @@ function afficherSuggestions(cs){
   });
 }
 
+// « paris 7 », « Paris 7e », « lyon 3ème », « marseille 1er » → code de l'arrondissement (75107, 69383, 13201) ; sinon null
+function codeArrondissementDemande(q){
+  const m = String(q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+    .match(/^(paris|lyon|marseille)\s*(\d{1,2})\s*(er|e|eme|ieme)?(\s+arr\w*)?$/);
+  if (!m) return null;
+  const n = +m[2], v = m[1];
+  if (v === 'paris') return n >= 1 && n <= 20 ? '751' + String(n).padStart(2, '0') : null;
+  if (v === 'lyon') return n >= 1 && n <= 9 ? '6938' + n : null;
+  return n >= 1 && n <= 16 ? '132' + String(n).padStart(2, '0') : null;
+}
+
 $('commune').addEventListener('input', () => {
   clearTimeout(minuteur); inseeChoisi = null;
   $('communeInfo').textContent = '';
@@ -852,6 +863,16 @@ $('commune').addEventListener('input', () => {
         (parCP ? 'codePostal=' + q : 'nom=' + encodeURIComponent(q) + '&boost=population') +
         '&type=commune-actuelle,arrondissement-municipal&fields=code,nom,codesPostaux&limit=8';
       let cs = await (await fetch(url)).json();
+      /* 28/12/2026 (JFD : « paris 7e » ne faisait pas sortir le 7e) : la recherche par nom rend les arrondissements par
+         population, huit au plus. Quand la saisie nomme la ville ET un numéro, l'arrondissement demandé est lu par son
+         code et placé en tête ; les autres propositions suivent. Rien n'est choisi d'office (« paris 1 » peut précéder « paris 15 »). */
+      const codeArr = parCP ? null : codeArrondissementDemande(q);
+      if (codeArr) {
+        try {
+          const r = await fetch('https://geo.api.gouv.fr/communes/' + codeArr + '?type=arrondissement-municipal&fields=code,nom,codesPostaux');
+          if (r.ok) { const a = await r.json(); if (a && a.code) cs = [a].concat((Array.isArray(cs) ? cs : []).filter(c => c.code !== a.code)).slice(0, 8); }
+        } catch(e) {}
+      }
       // 21/12/2026 : « 75007 » → Paris 7e directement (la ville entière est écartée quand l'arrondissement est trouvé)
       if (parCP && cs.some(c => !VILLES_A_ARRONDISSEMENTS.includes(c.code))) cs = cs.filter(c => !VILLES_A_ARRONDISSEMENTS.includes(c.code));
       if (!cs.length && !parCP) { // pas de commune actuelle : chercher parmi les anciennes communes (fusions)
@@ -1493,11 +1514,11 @@ function fiche(g){
       corps += '<div class="encadre enc-orange"><b>Servitude PM1 — plan de prévention des risques sur ' + (g.unite ? 'l\'unité' : 'la parcelle') + '.</b>' +
         'Si la construction se trouve dans une zone du 1° du II de l\'art. L. 562-1 C. env. (zones les plus exposées du plan), ' +
         'l\'exception du 6° de l\'art. L. 421-9 C. urb. écarte la prescription administrative décennale. ' +
-        'Le GPU ne donne que l\'assiette de la servitude : <b>le zonage réglementaire du plan (mairie ou Géorisques) dit si la parcelle est en zone exposée</b>.</div>';
+        'Le GPU ne donne que l\'assiette de la servitude : <b>le zonage réglementaire du plan (mairie ou Géorisques) dit si la parcelle est en zone exposée.</b></div>';
   }
 
   /* ===== AXE A1 ===== */
-  corps += section('<span class="slash">/</span> Autorisations d\'urbanisme <span style="font-size:11px;color:var(--bleugris);font-weight:400">(Sitadel, depuis 2013' + (g.unite ? ' — chaque autorisation une seule fois, avec les parcelles couvertes' : '') + ')</span>');
+  corps += section('<span class="slash">/</span> Autorisations d\'urbanisme <span style="font-size:11px;color:var(--bleugris);font-weight:400">(' + (ag.paris ? 'Sitadel depuis 2013 et Ville de Paris depuis les années 1980' : 'Sitadel, depuis 2013') + (g.unite ? ' — chaque autorisation une seule fois, avec les parcelles couvertes' : '') + ')</span>');
 
   if (ag.prefixes.length)
     corps += '<div class="encadre enc-gris"><b>Parcelle(s) d\'une ancienne commune (préfixe cadastral ' + ag.prefixes.map(ech).join(', ') + ').</b>' +
