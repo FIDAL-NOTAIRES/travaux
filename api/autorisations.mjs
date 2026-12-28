@@ -314,7 +314,7 @@ function fabriqueVilleParis(turf, jget) {
   function normaliser(r, adr) {
     const e = etat(r.decision_autorite);
     const decLe = dateDecision(r);
-    const desc = String(r.description_travaux || '').replace(/\s+/g, ' ').trim();
+    const desc = vide(r.description_travaux) ? '' : String(r.description_travaux).replace(/\s+/g, ' ').trim(); // 28/12/2026 : « None » écrit par la Ville = pas de description
     return {
       numero: String(r.numero_dossier || '').trim().replace(/^[A-Z]{2}\s+/i, '') || '?', // le type est porté à part
       cle: cleDossier(r.numero_dossier),
