@@ -2038,6 +2038,8 @@ function pointsAttention(){
             + ' (calcul sur la date Sitadel ; la réception en mairie fait foi).' });
       } else {
         const au = v.au;
+        // 28/12/2026 : même règle qu'à l'écran — dossier de la seule Ville de Paris : DAACT réclamée pour PC, PA, PD accordés seulement
+        if (au.source === 'Ville de Paris' && !(au.favorable && /^(PC|PA|PD)$/.test(au.type))) continue;
         const ageAut = anciennete(au.dates.autorisation, au.anneeDepot);
         const ageDoc = anciennete(au.dates.chantier, null);
         pts.push({ n: 'orange', p: titre, t: 'DAACT non retrouvée pour ' + au.type + ' ' + au.numero +
@@ -2057,6 +2059,16 @@ const DELAIS_EXPORT = [
 ];
 
 const RESERVES_EXPORT = 'Réserves : Sitadel ne couvre ni le pré-2013, ni les DP sans création de surface, ni les refus — une absence de ligne est une question à poser en mairie, jamais une conclusion. Plan cadastral (murs) et photogrammétrie (débords compris) ne mesurent pas la même chose : écart de quelques % structurel ; seuil de 5 % provisoire, non calibré. Un écart se présente « à instruire », jamais comme une irrégularité. Certaines feuilles du plan cadastral sont décalées de plusieurs mètres par rapport à l\'orthophoto (calage du PCI feuille par feuille) : un contour visuellement déporté sur la photo n\'est pas une anomalie — comparer les formes, pas la superposition. Le Géoportail de l\'urbanisme ne contient que les documents et servitudes téléversés par les autorités compétentes : l\'absence d\'une servitude (notamment PPRN) n\'y vaut jamais absence de servitude — le règlement et ses annexes en mairie font foi. Document de travail interne — ne fait pas foi de la régularité des constructions. Sources : SDES / data.gouv.fr, IGN Géoplateforme et Géoportail de l\'urbanisme (Licence Ouverte).';
+
+/* 28/12/2026 : réserves adaptées quand une parcelle analysée est parisienne (fichier de la Ville de Paris croisé) */
+function reservesExport(){
+  let paris = false;
+  try { paris = GROUPES.some(g => !!agreger(g).paris); } catch (e) {}
+  if (!paris) return RESERVES_EXPORT;
+  return RESERVES_EXPORT
+    .replace('jamais une conclusion.', 'jamais une conclusion. À Paris, le fichier de la Ville (depuis le milieu des années 1980, déclarations préalables et refus compris) est rattaché par l\'adresse et non par la parcelle : un dossier déposé à une autre adresse du même terrain peut échapper, et il ne suit pas les déclarations d\'achèvement.')
+    .replace('(Licence Ouverte).', '(Licence Ouverte) ; Ville de Paris (licence ODbL).');
+}
 
 /* ----- PDF : UNE PAGE PAR PARCELLE — chiffres en colonne à gauche (carte dessous), texte à droite ----- */
 $('expPdf').onclick = async () => {
@@ -2160,7 +2172,7 @@ $('expPdf').onclick = async () => {
 
       pdf.setFont('helvetica','italic'); pdf.setFontSize(6.5); pdf.setTextColor(...GRIS);
       { // bloc réserves calé pour FINIR à 282 mm — jamais coupé à l'impression, jamais sur le pied de page
-        const lignesR = pdf.splitTextToSize(pdfTxt(RESERVES_EXPORT), 186);
+        const lignesR = pdf.splitTextToSize(pdfTxt(reservesExport()), 186);
         pdf.text(lignesR, GX, 282 - (lignesR.length - 1) * 2.9);
       }
     }
@@ -2280,7 +2292,7 @@ $('expPdf').onclick = async () => {
       dy += 3;
 
       // 3 — autorisations
-      bandeauSection('3 · AUTORISATIONS D\'URBANISME — SITADEL (DEPUIS 2013)');
+      bandeauSection('3 · AUTORISATIONS D\'URBANISME — ' + (m.ag.paris ? 'SITADEL ET VILLE DE PARIS' : 'SITADEL (DEPUIS 2013)'));
       for (const l of m.lignesA1) {
         if (l.niv === 'titre')      ecrire(l.t, { gras: true, coul: NUIT, avant: 2 });
         else if (l.niv === 'paire') paire(l.label, l.val);
@@ -2382,7 +2394,7 @@ $('expWord').onclick = async () => {
       for (const d of DELAIS_EXPORT)
         enfants.push(P([ T('■ ', { size: 16, color: CANARD }), T(d, { size: 16, color: NOIR }) ], { spacing: { after: 60 } }));
 
-      enfants.push(P(T(RESERVES_EXPORT, { size: 14, italics: true, color: GRIS }), { spacing: { before: 240 } }));
+      enfants.push(P(T(reservesExport(), { size: 14, italics: true, color: GRIS }), { spacing: { before: 240 } }));
     }
 
     for (let i = 0; i < GROUPES.length; i++) {
@@ -2434,7 +2446,7 @@ $('expWord').onclick = async () => {
         else if (l.niv === 'erreur')    droite.push(P(T(l.t, { bold: true, color: CARMIN })));
         else                            droite.push(P(T(l.t, { size: 17, italics: true, color: GRIS })));
       }
-      droite.push(bandeauW('3 · AUTORISATIONS D’URBANISME — SITADEL (DEPUIS 2013)'));
+      droite.push(bandeauW('3 · AUTORISATIONS D’URBANISME — ' + (m.ag.paris ? 'SITADEL ET VILLE DE PARIS' : 'SITADEL (DEPUIS 2013)')));
       for (const l of m.lignesA1) {
         if (l.niv === 'titre')          droite.push(P(T(l.t, { bold: true, color: NUIT }), { spacing: { before: 100 } }));
         else if (l.niv === 'paire')     droite.push(P([ T(l.label + '  ', { size: 17, color: GRIS }), T(String(l.val), { size: 17, color: NOIR }) ]));
@@ -2470,7 +2482,7 @@ $('expWord').onclick = async () => {
         ] }) ]
       }));
 
-      enfants.push(P(T(RESERVES_EXPORT, { size: 14, italics: true, color: GRIS }), { spacing: { before: 240 } }));
+      enfants.push(P(T(reservesExport(), { size: 14, italics: true, color: GRIS }), { spacing: { before: 240 } }));
     }
 
     const pied = new D.Footer({ children: [ new D.Paragraph({
