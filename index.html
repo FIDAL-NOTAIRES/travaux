@@ -2578,7 +2578,8 @@ function courrielTexte(blocs){
     .join('\n').replace(/\n{3,}/g, '\n\n') + '\n\nFIDAL Notaires';
 }
 function courrielHtmlCorps(blocs){
-  const st = "font-size:10pt;font-family:'Segoe UI',sans-serif;color:#0F2238";
+  // 29/12/2026 (JFD : « le corps du mail est bien en noir ? ») : corps du message en NOIR ; le bleu nuit reste à la signature
+  const st = "font-size:10pt;font-family:'Segoe UI',sans-serif;color:#000000";
   return blocs.map(b => b.k === 'liste'
       ? '<ul style="margin:0 0 10pt 22pt;padding:0;' + st + '">' + b.items.map(x => '<li style="margin:0 0 2pt">' + ech(x) + '</li>').join('') + '</ul>'
       : b.k === 'titre' ? '<p style="margin:12pt 0 4pt;font-weight:bold;' + st + '">' + ech(b.t) + '</p>'
@@ -2634,7 +2635,7 @@ const b64utf8 = t => { const o = new TextEncoder().encode(t); let x = ''; for (l
 function emlTravaux(m){
   const ent = t => /^[\x20-\x7E]*$/.test(t) ? t : '=?UTF-8?B?' + b64utf8(t).replace(/\r\n/g, '') + '?=';
   const A = '----travaux-' + Date.now().toString(36), R = '----travaux-rel-' + Date.now().toString(36);
-  let html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:\'Segoe UI\',sans-serif;font-size:10pt;color:#0F2238">' + m.html + '<p style="margin:0">&nbsp;</p>' + signatureHtml(m.signe) + '</body></html>';
+  let html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:\'Segoe UI\',sans-serif;font-size:10pt;color:#000000">' + m.html + '<p style="margin:0">&nbsp;</p>' + signatureHtml(m.signe) + '</body></html>';
   const logos = SIG_LOGOS.filter(l => html.includes(l.url));
   logos.forEach(l => { html = html.split(l.url).join('cid:' + l.cid); });
   const alternative = ['Content-Type: multipart/alternative; boundary="' + A + '"', '',
