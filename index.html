@@ -207,7 +207,12 @@
   #voile-courriel .aide{font-size:12.5px;color:var(--grisbleu);margin-bottom:10px}
   #voile-courriel label{font-size:12px;font-weight:700;color:var(--nuit);margin-top:8px;display:block}
   #voile-courriel input,#voile-courriel textarea{width:100%;box-sizing:border-box;border:1px solid var(--filet);border-radius:8px;padding:9px 11px;font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--encre)}
-  #voile-courriel textarea{flex:1 1 auto;min-height:300px;resize:vertical}
+  #voile-courriel .champsmail{display:grid;grid-template-columns:1fr 1.6fr;gap:0 14px}
+  #voile-courriel label .fac{font-weight:400;color:var(--grisbleu)}
+  #voile-courriel .apercu{flex:1 1 auto;min-height:220px;overflow:auto;border:1px solid var(--filet);border-radius:8px;padding:14px 16px;background:#fff}
+  #voile-courriel .sigapercu{margin-top:14px;padding-top:12px;border-top:1px dashed var(--filet);font-size:12.5px;color:var(--grisbleu);zoom:.78}
+  #voile-courriel .sigapercu.manque{color:var(--carmin);zoom:1}
+  @media (max-width:640px){ #voile-courriel .champsmail{grid-template-columns:1fr} }
   #voile-courriel .actionsmail{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
   #voile-courriel .actionsmail .etat{font-size:12.5px;color:var(--canard);flex:1 1 160px}
   @media (max-width:640px){
@@ -301,8 +306,8 @@
     <button class="bpdf" id="expPdf">Fiche PDF</button>
     <button class="ben" id="expPdfEn" title="The same sheet, in English (PDF)">English PDF</button>
     <button class="ben" id="expWordEn" title="The same sheet, in English (Word)">English Word</button>
-    <button class="bmail" id="mailMairie" title="Prépare la demande de pièces à la mairie, avec les références des dossiers">Courriel à la mairie</button>
-    <button class="bmail" id="mailClient" title="Prépare la demande de pièces au client, avec les références des dossiers">Courriel au client</button>
+    <button class="bmail" id="mailMairie" title="Prépare le brouillon Outlook de la demande à la mairie, avec les références des dossiers et votre signature">Courriel à la mairie</button>
+    <button class="bmail" id="mailClient" title="Prépare le brouillon Outlook de la demande au client, avec les références des dossiers et votre signature">Courriel au client</button>
     <button class="secondaire" id="expCalib" title="Copie les mesures au format tableur, pour le journal de calibrage du seuil">Journal calibrage</button>
     <span class="note">Word : document éditable, charte FIDAL. PDF : mise en page de l'écran, cartes comprises (laisser les cartes sur le fond Plan IGN pour la capture).</span>
   </div>
@@ -2522,76 +2527,166 @@ const LOGO_ETUDE = "iVBORw0KGgoAAAANSUhEUgAAAtAAAADbCAMAAABz0VZEAAADAFBMVEUPIjgP
 
 /* ----- 29/12/2026 (JFD : « des boutons pour demander à la mairie ou au client, par mail qui reprend les éléments avec les
    références » ; « scinder la demande entre ce qui est impactant, notamment en termes de dates, et ce qui est très vieux »).
-   Le texte est préparé ici, relu et corrigé par le collaborateur dans la fenêtre, puis copié ou ouvert dans la messagerie.
-   Rien n'est envoyé par TRAVAUX. ----- */
+   29/12/2026, 14 h 07 (JFD : « le brouillon avec la bonne mise en forme et la création de signature de mail comme on le fait
+   pour les autres applis ») : le message est remis en BROUILLON Outlook (.eml), mis en forme, avec la signature commune de la
+   personne connectée lue dans CARNET (/api/signature). Rien n'est envoyé par TRAVAUX. ----- */
 function matiereCourriel(dest){
   const mairie = dest === 'mairie', biens = [], recents = [], anciens = [], nonAcc = [];
   for (const g of GROUPES) {
     const ag = agreger(g);
-    biens.push('   - ' + ag.titre + (ag.villeAdresses.length ? ' (' + ag.villeAdresses.join(' ; ') + ')' : ''));
+    biens.push(ag.titre + (ag.villeAdresses.length ? ' (' + ag.villeAdresses.join(' ; ') + ')' : ''));
     for (const v of ag.autorisations) {
       const au = v.au, dt = dateTitre(au);
       const quand = !dt.d ? '' : dt.sorte === 'année de dépôt' ? ', déposé en ' + dt.lib : dt.sorte === 'dépôt' ? ', déposé le ' + dt.lib : ' du ' + dt.lib;
-      const ligne = '   - ' + au.type + ' n° ' + au.numero + quand + ' — ' + String(au.etat).toLowerCase() + (GROUPES.length > 1 ? ' — ' + ag.titre : '');
+      const ligne = au.type + ' n° ' + au.numero + quand + ' — ' + String(au.etat).toLowerCase() + (GROUPES.length > 1 ? ' — ' + ag.titre : '');
       (nonAccorde(au) ? nonAcc : estAncien(au) ? anciens : recents).push(ligne);
     }
   }
-  const N = SEUIL_ANCIEN_ANS, L = [];
-  let n = 0; const rub = t => { n++; L.push('', n + '. ' + t); };
-  const objet = (mairie ? 'Demande de copie d\'autorisations d\'urbanisme — ' : 'Pièces d\'urbanisme à nous transmettre — ') + GROUPES.map(g => agreger(g).titre).slice(0, 3).join(' ; ') + (GROUPES.length > 3 ? ' …' : '');
-  L.push('Madame, Monsieur,', '');
-  L.push(mairie ? 'Notre étude est chargée d\'un dossier portant sur le bien désigné ci-dessous. Nous vous serions reconnaissants de bien vouloir nous communiquer les pièces et renseignements suivants.'
-                : 'Pour la préparation de votre dossier, nous vous remercions de nous transmettre les pièces suivantes, concernant le bien désigné ci-dessous.');
-  L.push('', 'BIEN CONCERNÉ', ...biens);
+  const N = SEUIL_ANCIEN_ANS, B = [];
+  let n = 0; const rub = t => { n++; B.push({ k: 'titre', t: n + '. ' + t }); };
+  const titres = GROUPES.map(g => agreger(g).titre);
+  const objet = (mairie ? 'Demande de copie d\'autorisations d\'urbanisme — ' : 'Pièces d\'urbanisme à nous transmettre — ') + titres.slice(0, 3).join(' ; ') + (titres.length > 3 ? ' …' : '');
+  B.push({ k: 'p', t: 'Madame, Monsieur,' });
+  B.push({ k: 'p', t: mairie ? 'Notre étude est chargée d\'un dossier portant sur le bien désigné ci-dessous. Nous vous serions reconnaissants de bien vouloir nous communiquer les pièces et renseignements suivants.'
+                             : 'Pour la préparation de votre dossier, nous vous remercions de nous transmettre les pièces suivantes, concernant le bien désigné ci-dessous.' });
+  B.push({ k: 'titre', t: 'Bien concerné' }, { k: 'liste', items: biens });
   if (recents.length) {
-    rub((mairie ? 'AUTORISATIONS DE MOINS DE ' : 'TRAVAUX AUTORISÉS DEPUIS MOINS DE ') + N + ' ANS — demande prioritaire');
-    L.push(mairie ? 'Pour chacune : copie de la décision (arrêté ou décision de non-opposition), date de réception en mairie de la déclaration attestant l\'achèvement et la conformité des travaux (DAACT), et indication de toute contestation de la conformité ou de tout procès-verbal d\'infraction.'
-                  : 'Pour chacun : la décision d\'autorisation, la déclaration attestant l\'achèvement et la conformité des travaux (DAACT) avec la preuve de son dépôt en mairie, l\'attestation de non-contestation de la conformité (à demander en mairie) et, pour les travaux achevés depuis moins de dix ans, les attestations d\'assurance dommages-ouvrage et de responsabilité décennale des entreprises, ainsi que les factures.');
-    L.push(...recents);
+    rub((mairie ? 'Autorisations de moins de ' : 'Travaux autorisés depuis moins de ') + N + ' ans — demande prioritaire');
+    B.push({ k: 'p', t: mairie ? 'Pour chacune : copie de la décision (arrêté ou décision de non-opposition), date de réception en mairie de la déclaration attestant l\'achèvement et la conformité des travaux (DAACT), et indication de toute contestation de la conformité ou de tout procès-verbal d\'infraction.'
+      : 'Pour chacun : la décision d\'autorisation, la déclaration attestant l\'achèvement et la conformité des travaux (DAACT) avec la preuve de son dépôt en mairie, l\'attestation de non-contestation de la conformité (à demander en mairie) et, pour les travaux achevés depuis moins de dix ans, les attestations d\'assurance dommages-ouvrage et de responsabilité décennale des entreprises, ainsi que les factures.' });
+    B.push({ k: 'liste', items: recents });
   }
   if (anciens.length) {
-    rub((mairie ? 'AUTORISATIONS PLUS ANCIENNES' : 'TRAVAUX PLUS ANCIENS') + ' — ' + (mairie ? 'pour information' : 'si vous en disposez'));
-    L.push(mairie ? 'Copie de la décision, si elle est disponible dans vos archives.' : 'La décision d\'autorisation et, le cas échéant, la déclaration d\'achèvement.');
-    L.push(...anciens);
+    rub((mairie ? 'Autorisations plus anciennes' : 'Travaux plus anciens') + ' — ' + (mairie ? 'pour information' : 'si vous en disposez'));
+    B.push({ k: 'p', t: mairie ? 'Copie de la décision, si elle est disponible dans vos archives.' : 'La décision d\'autorisation et, le cas échéant, la déclaration d\'achèvement.' });
+    B.push({ k: 'liste', items: anciens });
   }
   if (nonAcc.length) {
-    rub(mairie ? 'DOSSIERS REFUSÉS, SANS SUITE OU SANS DÉCISION CONNUE' : 'DEMANDES REFUSÉES, SANS SUITE OU SANS DÉCISION CONNUE');
-    L.push(mairie ? 'Pour chacun : la suite donnée (décision intervenue, retrait, classement).' : 'Pour chacune : nous indiquer la suite donnée, et si les travaux ont néanmoins été réalisés.');
-    L.push(...nonAcc);
+    rub(mairie ? 'Dossiers refusés, sans suite ou sans décision connue' : 'Demandes refusées, sans suite ou sans décision connue');
+    B.push({ k: 'p', t: mairie ? 'Pour chacun : la suite donnée (décision intervenue, retrait, classement).' : 'Pour chacune : nous indiquer la suite donnée, et si les travaux ont néanmoins été réalisés.' });
+    B.push({ k: 'liste', items: nonAcc });
   }
-  rub(mairie ? 'RELEVÉ GÉNÉRAL' : 'AUTRES TRAVAUX');
-  L.push(mairie ? 'La liste de l\'ensemble des autorisations d\'urbanisme délivrées ou refusées sur ce bien, y compris celles antérieures aux fichiers que nous avons pu consulter.'
-                : 'Nous signaler tous travaux réalisés sur le bien qui ne figureraient pas ci-dessus (nature, date, entreprise), qu\'ils aient ou non fait l\'objet d\'une autorisation.');
-  L.push('', 'Nous vous remercions par avance et vous prions d\'agréer, Madame, Monsieur, l\'expression de nos salutations distinguées.', '', 'FIDAL Notaires');
-  return { objet, corps: L.join('\n'), nb: { recents: recents.length, anciens: anciens.length, nonAcc: nonAcc.length } };
+  rub(mairie ? 'Relevé général' : 'Autres travaux');
+  B.push({ k: 'p', t: mairie ? 'La liste de l\'ensemble des autorisations d\'urbanisme délivrées ou refusées sur ce bien, y compris celles antérieures aux fichiers que nous avons pu consulter.'
+                             : 'Nous signaler tous travaux réalisés sur le bien qui ne figureraient pas ci-dessus (nature, date, entreprise), qu\'ils aient ou non fait l\'objet d\'une autorisation.' });
+  B.push({ k: 'p', t: 'Nous vous remercions par avance et vous prions d\'agréer, Madame, Monsieur, l\'expression de nos salutations distinguées.' });
+  return { objet, blocs: B, titres, nb: { recents: recents.length, anciens: anciens.length, nonAcc: nonAcc.length } };
+}
+/* le même message, en texte brut (copie, et partie « texte » du brouillon) et en HTML (corps du brouillon et aperçu) */
+function courrielTexte(blocs){
+  return blocs.map(b => b.k === 'liste' ? b.items.map(x => '   - ' + x).join('\n') : b.k === 'titre' ? '\n' + b.t.toUpperCase() : b.t + (b.t === 'Madame, Monsieur,' ? '\n' : ''))
+    .join('\n').replace(/\n{3,}/g, '\n\n') + '\n\nFIDAL Notaires';
+}
+function courrielHtmlCorps(blocs){
+  const st = "font-size:10pt;font-family:'Segoe UI',sans-serif;color:#0F2238";
+  return blocs.map(b => b.k === 'liste'
+      ? '<ul style="margin:0 0 10pt 22pt;padding:0;' + st + '">' + b.items.map(x => '<li style="margin:0 0 2pt">' + ech(x) + '</li>').join('') + '</ul>'
+      : b.k === 'titre' ? '<p style="margin:12pt 0 4pt;font-weight:bold;' + st + '">' + ech(b.t) + '</p>'
+      : '<p style="margin:0 0 10pt;' + st + '">' + ech(b.t) + '</p>').join('');
+}
+
+/* ----- signature commune de l'étude (modèle du dépôt connexion), rendue À L'IDENTIQUE de CARNET, MARTEAU et ARGOSAdmin.
+   La personne qui signe est la personne CONNECTÉE : sa fiche est lue dans CARNET par /api/signature. ----- */
+const COULEURS_SIG = ['#33838B', '#0F2238', '#657D96', '#E3CC7A', '#82AA98', '#FF982D', '#6DD5DC'];
+function telSig(v){
+  const t = String(v || '').trim(), d = t.replace(/\D/g, '');
+  if (/^\+33/.test(t.replace(/\s/g, '')) && d.length === 11) return '+33 ' + d.charAt(2) + ' ' + d.slice(3).replace(/(\d{2})(?=\d)/g, '$1 ');
+  if (d.length === 10 && d.charAt(0) === '0') return d.replace(/(\d{2})(?=\d)/g, '$1 ');
+  return t;
+}
+const casseSig = t => String(t || '').toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
+function signatureHtml(p){
+  const s = p.sig || {}, e = ech;
+  if (s.sans_signature) return '';
+  const seg = "font-family:'Segoe UI',sans-serif;color:#0F2238";
+  const couleur = COULEURS_SIG.includes(s.couleur) ? s.couleur : COULEURS_SIG[0];
+  const q = p.categorie === 'associe' ? 'Notaire Associé' : s.fonction === 'Notaire salarié' ? 'Notaire' : (s.fonction && s.fonction !== 'Autre' ? s.fonction : '');
+  const tel = telSig(s.telephone || s.site_tel);
+  const adresse = s.site_adresse ? e(s.site_adresse) + ' –&nbsp;' + e([s.site_cp, casseSig(p.site)].filter(Boolean).join(' ')) : '';
+  const lig = (c, t) => '<p style="margin:0 0 0 15px;font-size:' + t + ';line-height:115%;' + seg + '">' + c + '</p>';
+  return '<table border="0" cellspacing="0" cellpadding="0" width="715" style="width:715px;border-collapse:collapse"><tr>'
+    + '<td width="176" valign="middle" style="width:176px;border-right:1px solid #0F2238;padding:0 7px;vertical-align:middle"><p style="margin:0"><img src="https://connexion-omega.vercel.app/signature/logo-fidal-notaires.png" width="145" height="72" alt="FIDAL Notaires" style="display:block;width:145px;height:72px;border:0"></p></td>'
+    + '<td width="325" valign="middle" style="width:325px;border-right:1px solid #0F2238;padding:0 7px;vertical-align:middle"><p style="margin:0;font-size:8pt;' + seg + '">&nbsp;</p>'
+    + '<p style="margin:0 0 4px 15px;font-size:16pt;font-family:Georgia,serif;color:' + couleur + '">' + e([p.prenom, p.nom].filter(Boolean).join(' ')) + '</p>'
+    + (q ? lig(e(q), '10pt') : '') + (s.ligne2 ? lig(e(s.ligne2), '10pt') : '') + lig('&nbsp;', '9pt') + (tel ? lig(e(tel), '9pt') : '')
+    + (p.courriel ? '<p style="margin:0 0 0 15px;font-size:9pt;font-family:\'Segoe UI\',sans-serif"><a href="mailto:' + e(p.courriel) + '" style="color:#33838B;text-decoration:underline">' + e(p.courriel) + '</a></p>' : '')
+    + (adresse ? lig(adresse, '9pt') : '') + '<p style="margin:0;font-size:8pt;' + seg + '">&nbsp;</p></td>'
+    + '<td width="213" valign="middle" style="width:213px;padding:0 7px;vertical-align:middle"><p style="margin:0"><img src="https://connexion-omega.vercel.app/signature/logo-notaires-de-france.png" width="78" height="74" alt="Notaires de France" style="display:block;width:78px;height:74px;border:0"></p></td></tr></table>'
+    + '<p style="margin:0;font-size:7pt;' + seg + '">&nbsp;</p><p style="margin:0;font-size:7pt;' + seg + '">&nbsp;</p>'
+    + '<p style="margin:0;text-align:justify;font-size:8pt;font-family:\'Segoe UI\',sans-serif;color:#1A1A1A"><b>Confidentiel&nbsp;: </b>Cet e-mail et ses pièces jointes contiennent des informations confidentielles protégées par le secret professionnel. S\'il ne vous est pas destiné, nous vous remercions de le détruire immédiatement, sans le copier ni révéler ou transmettre son contenu à quiconque.</p>';
+}
+let SIGNATAIRE = null;
+async function signataireTravaux(){
+  if (SIGNATAIRE) return SIGNATAIRE;
+  let jeton = ''; try { jeton = new URLSearchParams(location.search).get('acces') || ''; } catch (e) {}
+  const r = await fetch('/api/signature', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, jeton ? { 'X-Carnet-Jeton': jeton } : {}), body: '{}' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.personne) throw new Error(d.erreur || ('le service de signature a répondu ' + r.status));
+  SIGNATAIRE = d.personne; return SIGNATAIRE;
+}
+/* les deux logos de la signature voyagent DANS le message (Outlook bloque les images appelées à distance) : copie conforme
+   des fichiers de la charte servis par CONNEXION, même procédé que VITIS et FUSION */
+const SIG_LOGOS = [
+  {url: "https://connexion-omega.vercel.app/signature/logo-fidal-notaires.png", cid: "logo-fidal-notaires@travaux", nom: "logo-fidal-notaires.png", b64: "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"},
+  {url: "https://connexion-omega.vercel.app/signature/logo-notaires-de-france.png", cid: "logo-notaires-de-france@travaux", nom: "logo-notaires-de-france.png", b64: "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"}];
+const b64utf8 = t => { const o = new TextEncoder().encode(t); let x = ''; for (let i = 0; i < o.length; i += 0x8000) x += String.fromCharCode.apply(null, o.subarray(i, i + 0x8000)); return btoa(x).replace(/.{76}/g, '$&\r\n'); };
+/* brouillon : fichier .eml marqué « non envoyé », qu'Outlook ouvre prêt à partir (même mécanisme que MARTEAU, VITIS et FUSION) */
+function emlTravaux(m){
+  const ent = t => /^[\x20-\x7E]*$/.test(t) ? t : '=?UTF-8?B?' + b64utf8(t).replace(/\r\n/g, '') + '?=';
+  const A = '----travaux-' + Date.now().toString(36), R = '----travaux-rel-' + Date.now().toString(36);
+  let html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:\'Segoe UI\',sans-serif;font-size:10pt;color:#0F2238">' + m.html + '<p style="margin:0">&nbsp;</p>' + signatureHtml(m.signe) + '</body></html>';
+  const logos = SIG_LOGOS.filter(l => html.includes(l.url));
+  logos.forEach(l => { html = html.split(l.url).join('cid:' + l.cid); });
+  const alternative = ['Content-Type: multipart/alternative; boundary="' + A + '"', '',
+    '--' + A, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64utf8(m.texte),
+    '--' + A, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64utf8(html),
+    '--' + A + '--', ''];
+  const entetes = ['X-Unsent: 1', m.a ? 'To: ' + m.a : null, 'Subject: ' + ent(m.objet), 'MIME-Version: 1.0'];
+  const corps = !logos.length ? alternative
+    : ['Content-Type: multipart/related; type="multipart/alternative"; boundary="' + R + '"', '', '--' + R].concat(alternative,
+      logos.flatMap(l => ['--' + R, 'Content-Type: image/png; name="' + l.nom + '"', 'Content-Transfer-Encoding: base64', 'Content-ID: <' + l.cid + '>', 'Content-Disposition: inline; filename="' + l.nom + '"', '', l.b64.replace(/.{76}/g, '$&\r\n')]),
+      ['--' + R + '--', '']);
+  return entetes.concat(corps).filter(x => x !== null).join('\r\n');
 }
 function ouvrirCourriel(dest){
-  const c = matiereCourriel(dest);
+  const c = matiereCourriel(dest), html = courrielHtmlCorps(c.blocs), texte = courrielTexte(c.blocs);
   let v = document.getElementById('voile-courriel'); if (v) v.remove();
   v = document.createElement('div'); v.id = 'voile-courriel';
-  v.innerHTML = '<div class="boite" role="dialog" aria-label="Courriel de demande de pièces">' +
+  v.innerHTML = '<div class="boite" role="dialog" aria-label="Brouillon de demande de pièces">' +
     '<h2>' + (dest === 'mairie' ? 'Demande à la mairie' : 'Demande au client') + '</h2>' +
     '<div class="aide">' + c.nb.recents + ' dossier' + (c.nb.recents > 1 ? 's' : '') + ' de moins de ' + SEUIL_ANCIEN_ANS + ' ans (demande prioritaire), ' + c.nb.anciens + ' plus ancien' + (c.nb.anciens > 1 ? 's' : '') + ', ' + c.nb.nonAcc + ' non accordé' + (c.nb.nonAcc > 1 ? 's' : '') +
-      '. Relisez et corrigez le texte avant de l\'envoyer : TRAVAUX n\'envoie rien lui-même.</div>' +
-    '<label for="mail-objet">Objet</label><input id="mail-objet">' +
-    '<label for="mail-corps">Message</label><textarea id="mail-corps" spellcheck="true"></textarea>' +
-    '<div class="actionsmail"><button class="principal" id="mail-copier">Copier le message</button>' +
-    '<button class="secondaire" id="mail-ouvrir">Ouvrir dans la messagerie</button>' +
+      '. Le brouillon est remis en fichier : ouvrez-le, Outlook l\'affiche prêt à partir, mise en forme et signature comprises ; relisez, corrigez, puis envoyez. TRAVAUX n\'envoie rien lui-même.</div>' +
+    '<div class="champsmail"><div><label for="mail-a">Destinataire <span class="fac">(facultatif)</span></label><input id="mail-a" type="email" placeholder="adresse@exemple.fr" autocomplete="off"></div>' +
+    '<div><label for="mail-objet">Objet</label><input id="mail-objet"></div></div>' +
+    '<label>Aperçu du message</label><div class="apercu" id="mail-apercu">' + html + '<div id="mail-sig" class="sigapercu"><i>Signature : lecture dans CARNET…</i></div></div>' +
+    '<div class="actionsmail"><button class="principal" id="mail-ouvrir">Ouvrir dans Outlook (avec la signature)</button>' +
+    '<button class="secondaire" id="mail-copier">Copier le texte</button>' +
     '<span class="etat" id="mail-etat"></span><button class="secondaire" id="mail-fermer">Fermer</button></div></div>';
   document.body.appendChild(v);
-  const $o = v.querySelector('#mail-objet'), $c = v.querySelector('#mail-corps'), $e = v.querySelector('#mail-etat');
-  $o.value = c.objet; $c.value = c.corps;
-  const copier = async txt => {
-    try { await navigator.clipboard.writeText(txt); return true; }
-    catch (e) { try { $c.focus(); $c.select(); return document.execCommand('copy'); } catch (e2) { return false; } }
+  const $a = v.querySelector('#mail-a'), $o = v.querySelector('#mail-objet'), $e = v.querySelector('#mail-etat'), $s = v.querySelector('#mail-sig');
+  $o.value = c.objet;
+  const dire = (t, alerte) => { $e.textContent = t; $e.style.color = alerte ? 'var(--carmin)' : ''; };
+  // la signature est montrée dès l'ouverture : on sait tout de suite si le brouillon pourra partir
+  signataireTravaux().then(p => { if ($s.isConnected) $s.innerHTML = signatureHtml(p) || '<i>' + ech([p.prenom, p.nom].join(' ')) + ' : fiche CARNET « sans signature de courriel ».</i>'; })
+    .catch(err => { if ($s.isConnected) { $s.innerHTML = '<i>Signature indisponible : ' + ech(err.message) + '</i>'; $s.classList.add('manque'); } });
+  v.querySelector('#mail-copier').onclick = async () => {
+    let ok = false; try { await navigator.clipboard.writeText('Objet : ' + $o.value + '\n\n' + texte); ok = true; } catch (e) {}
+    dire(ok ? 'Objet et texte copiés (sans mise en forme).' : 'Copie impossible depuis ce navigateur.', !ok);
   };
-  v.querySelector('#mail-copier').onclick = async () => { $e.textContent = (await copier('Objet : ' + $o.value + '\n\n' + $c.value)) ? 'Objet et message copiés.' : 'Copie impossible : sélectionnez le texte et copiez-le à la main.'; };
   v.querySelector('#mail-ouvrir').onclick = async () => {
-    // une adresse mailto trop longue est tronquée par certaines messageries : au-delà, le message est copié et se colle dans le courriel
-    const long = encodeURIComponent($c.value).length > 1700;
-    if (long) await copier($c.value);
-    $e.textContent = long ? 'Message copié : collez-le dans le courriel qui s\'ouvre (Ctrl + V).' : 'Courriel ouvert dans la messagerie.';
-    window.location.href = 'mailto:?subject=' + encodeURIComponent($o.value) + '&body=' + encodeURIComponent(long ? 'Collez ici le message copié (Ctrl + V).' : $c.value);
+    const b = v.querySelector('#mail-ouvrir'); b.disabled = true;
+    try {
+      const a = $a.value.trim();
+      if (a && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(a)) { dire('Adresse du destinataire illisible : corrigez-la ou laissez le champ vide.', true); return; }
+      let signe;
+      // même règle que MARTEAU : sans signature conforme, aucun brouillon
+      try { signe = await signataireTravaux(); } catch (err) { dire('Brouillon non produit — signature non conforme : ' + err.message, true); return; }
+      const eml = emlTravaux({ a, objet: $o.value.trim() || c.objet, html, texte, signe });
+      const nom = ('TRAVAUX - demande ' + (dest === 'mairie' ? 'mairie' : 'client') + ' - ' + (c.titres[0] || '')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); l.download = nom + '.eml';
+      document.body.appendChild(l); l.click(); setTimeout(() => { URL.revokeObjectURL(l.href); l.remove(); }, 1000);
+      dire('Brouillon remis en fichier : ouvrez-le, Outlook l\'affiche prêt à partir. Signé par ' + [signe.prenom, signe.nom].join(' ') + '.');
+    } finally { b.disabled = false; }
   };
   const fermer = () => v.remove();
   v.querySelector('#mail-fermer').onclick = fermer;
