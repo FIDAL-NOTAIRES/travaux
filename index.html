@@ -123,6 +123,8 @@
   .etat.e4{background:var(--carmin);color:#fff}
   .etat.eVR{background:var(--carmin);color:#fff}
   .etat.eV0,.etat.eVX{background:var(--grisclair);color:var(--nuit)}
+  .autor.non-accorde .numero,.autor.non-accorde .grille,.autor.non-accorde .descr,.autor.non-accorde .etat{font-style:italic}
+  .autor.non-accorde .numero{font-weight:500}
   .autor .descr{font-size:12.5px;color:var(--nuit);margin-top:6px;line-height:1.45}
   .via{margin-left:auto;font-size:11px;color:var(--bleugris)}
   .grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:6px 16px;font-size:13.5px}
@@ -1690,6 +1692,9 @@ function chiffre(val, lib){
   return '<div class="a3chiffre"><div class="val">' + val + '</div><div class="lib">' + lib + '</div></div>';
 }
 
+/* 29/12/2026 — dossier refusé, sans décision, sans suite ou annulé : affiché, mais en italique, pour qu'on voie d'emblée qu'il n'a pas été accordé */
+function nonAccorde(a){ return /^(VR|V0|VX|4)$/.test(String(a.etatCode)); }
+
 function carteAutor(a){
   const c = COUL[a.type] || 'var(--bleugris)';
   const lg = [];
@@ -1727,7 +1732,7 @@ function carteAutor(a){
     dem = '<div class="demandeur">Demandeur : <b>' + ech(a.demandeur.nom || '—') + '</b>' +
       (a.demandeur.siren ? ' — SIREN <a href="https://www.pappers.fr/recherche?q=' + ech(a.demandeur.siren) + '" target="_blank" rel="noopener">' + ech(a.demandeur.siren) + '</a>' : '') + '</div>';
 
-  return '<div class="autor" style="border-left-color:' + c + '">' +
+  return '<div class="autor' + (nonAccorde(a) ? ' non-accorde' : '') + '" style="border-left-color:' + c + '">' +
     '<div class="l1"><span class="tag" style="background:' + c + '">' + ech(a.type) + '</span>' +
     '<span class="numero">' + ech(a.numero) + '</span>' +
     '<span class="etat e' + ech(a.etatCode) + '">' + ech(a.etat) + '</span>' +
@@ -1827,7 +1832,7 @@ function anneauxDe(g){
   return [];
 }
 
-async function carteExportImage(geos, fond, voisins){
+async function carteExportImage(geos, fond, voisins, etiquettes){
   const fcParcelles = { type: 'FeatureCollection', features: geos };
   const atelier = document.getElementById('atelier');
   atelier.innerHTML = '<div id="atelier-carte" style="width:640px;height:640px"></div>';
@@ -1868,6 +1873,21 @@ async function carteExportImage(geos, fond, voisins){
         tracer(f, { trait: fond.nom === 'ortho' ? 'rgba(255,255,255,0.85)' : 'rgba(58,58,58,0.85)', epaisseur: 1 });
     for (const geo of geos)
       tracer(geo, { trait: '#A01040', epaisseur: 3.5, remplir: 'rgba(160,16,64,0.06)' }); // carmin — cohérence REDPAR
+    // 29/12/2026 (JFD, page de garde) : section et numéro de chaque parcelle, en carmin gras cerné de blanc, au centre du contour
+    if (etiquettes && etiquettes.length) {
+      const px = (geos.length > 6 ? 13 : geos.length > 2 ? 17 : 22) * k;
+      ctx.font = 'bold ' + px + 'px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      geos.forEach((geo, i) => {
+        const tx = etiquettes[i], an = anneauxDe(geo)[0] || [];
+        if (!tx || an.length < 3) return;
+        let sx = 0, sy = 0;
+        an.forEach(pt => { const p = map.latLngToContainerPoint([pt[1], pt[0]]); sx += p.x; sy += p.y; });
+        const x = sx / an.length * k, y = sy / an.length * k;
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = px / 3.2; ctx.strokeText(tx, x, y);
+        ctx.fillStyle = '#A01040'; ctx.fillText(tx, x, y);
+      });
+    }
     img = { data: cv.toDataURL('image/png'), w: cv.width, h: cv.height };
   } catch(e) { /* tuiles non capturables : vignette absente, export poursuivi */ }
   map.remove(); atelier.innerHTML = '';
@@ -1980,7 +2000,7 @@ function matiereExport(g){
   } else {
     for (const v of ag.autorisations) {
       const au = v.au;
-      m.lignesA1.push({ t: au.type + ' ' + au.numero + ' — ' + au.etat + (au.dates.autorisation ? ' le ' + fdate(au.dates.autorisation) : au.anneeDepot ? ' (dépôt ' + au.anneeDepot + ')' : ''), niv: 'titre' });
+      m.lignesA1.push({ t: au.type + ' ' + au.numero + ' — ' + au.etat + (au.dates.autorisation ? ' le ' + fdate(au.dates.autorisation) : au.anneeDepot ? ' (dépôt ' + au.anneeDepot + ')' : ''), niv: 'titre', ital: nonAccorde(au) });
       if (g.unite) m.lignesA1.push({ niv: 'paire', label: "Parcelles de l'unité couvertes", val: v.couvertes.join(', ') });
       const paires = [];
       if (au.nature) paires.push(['Nature', au.nature]);
@@ -1996,7 +2016,7 @@ function matiereExport(g){
       if (au.indicateurs.length) paires.push(['Annexes / travaux', au.indicateurs.join(', ')]);
       if (au.parcelles.length > 1) paires.push(["Parcelles de l'autorisation", au.parcelles.map(x => (x.section||'?') + ' ' + (x.numero||'?')).join(', ')]);
       if (au.demandeur.nom) paires.push(['Demandeur', au.demandeur.nom + (au.demandeur.siren ? ' (SIREN ' + au.demandeur.siren + ')' : '')]);
-      for (const px of paires) m.lignesA1.push({ niv: 'paire', label: px[0], val: px[1] });
+      for (const px of paires) m.lignesA1.push({ niv: 'paire', label: px[0], val: px[1], ital: nonAccorde(au) });
       if (au.dates.daact) {
         const dl = delaiR4626(au.dates.daact);
         if (dl) { const tx = texteR4626(dl); m.lignesA1.push({ t: tx.t, niv: tx.ouvert ? 'vigilance' : 'note' }); }
@@ -2050,6 +2070,22 @@ function pointsAttention(){
         ' — si la construction est en zone du 1° du II de L. 562-1 C. env., l\'exception 6° de L. 421-9 écarte la prescription administrative. Zonage réglementaire du plan à vérifier.' });
     if (ag.regime.documents.length > 1)
       pts.push({ n: 'orange', p: titre, t: 'Plusieurs documents d\'urbanisme retournés par le GPU (limite de partition) — document opposable à confirmer.' });
+    // 29/12/2026 — refus et demandes sans décision de la Ville de Paris : un point d'attention chacun (phrases validées le 21/12 pour MARTEAU ;
+    // une demande sans décision de plus de deux ans reste une simple ligne de la liste)
+    for (const v of ag.autorisations) {
+      const au = v.au, ref = au.type + ' ' + au.numero;
+      if (au.etatCode === 'VR') {
+        const dj = au.decision && au.decision.date ? fdate(au.decision.date) : null;
+        pts.push({ n: 'orange', k: 'refus', ref, date: dj, p: titre, t: 'Demande ' + ref + ' refusée par la Ville de Paris' + (dj ? ' le ' + dj : '') +
+          ' ; vérifier auprès du vendeur que les travaux refusés n\'ont pas été réalisés.' });
+      } else if (au.etatCode === 'V0') {
+        const dep = au.dates && au.dates.depot ? au.dates.depot : null;
+        const recent = dep ? (Date.now() - new Date(dep).getTime()) < 2 * 365.25 * 864e5
+                           : (au.anneeDepot ? (new Date().getFullYear() - Number(au.anneeDepot)) < 2 : false);
+        if (recent) pts.push({ n: 'orange', k: 'sans_decision', ref, date: dep ? fdate(dep) : null, p: titre, t: 'Demande ' + ref + ' déposée auprès de la Ville de Paris' +
+          (dep ? ' le ' + fdate(dep) : '') + ', sans décision connue ; interroger le vendeur sur son état (instruction en cours, accord, refus ou retrait).' });
+      }
+    }
     for (const v of ag.autorisations)
       if (v.au.dates.daact) {
         const dl = delaiR4626(v.au.dates.daact);
@@ -2095,10 +2131,52 @@ function reservesExport(){
     .replace('(Licence Ouverte).', '(Licence Ouverte) ; Ville de Paris (licence ODbL).');
 }
 
+/* 29/12/2026 — nature d'un point d'attention, lue sur son texte : sert au tri par gravité, aux actions à mener et à la version anglaise */
+function naturePoint(t){
+  if (/^(Sitadel indisponible|Réponse Sitadel incomplète|Emprises indisponibles|Régime d'urbanisme indisponible)/.test(t)) return 'panne';
+  if (/^Bâti visible en photogrammétrie/.test(t)) return 'bati_sans_plan';
+  if (/^Écart d'emprise.*sans aucune autorisation/.test(t)) return 'ecart_sans_aut';
+  if (/^Écart d'emprise/.test(t)) return 'ecart';
+  if (/^Bâti présent, aucune autorisation/.test(t)) return 'bati_sans_aut';
+  if (/^Demande .* refusée/.test(t)) return 'refus';
+  if (/^Demande .* déposée/.test(t)) return 'sans_decision';
+  if (/^DAACT de .*postérieure/.test(t)) return 'daact_future';
+  if (/^DAACT non retrouvée/.test(t)) return 'daact';
+  if (/^Délai de contestation/.test(t)) return 'delai';
+  if (/^Plusieurs documents/.test(t)) return 'multi_doc';
+  if (/^Servitude PM1/.test(t)) return 'pm1';
+  return 'autre';
+}
+const POIDS_POINT = { bati_sans_plan: 1, ecart_sans_aut: 2, ecart: 3, bati_sans_aut: 4, refus: 5, daact_future: 6, sans_decision: 7, daact: 8, delai: 9, multi_doc: 10, pm1: 11, autre: 12 };
+/* texte anglais d'un point d'attention (les chiffres et les numéros de dossier sont repris du texte français) */
+function pointEn(pt){
+  const pc = (pt.t.match(/([+-]?\d+[.,]\d) %/) || [])[1];
+  const ref = pt.ref || (pt.t.match(/pour (.+?)(?= \(autorisation| — pièce)/) || [])[1] || '';
+  switch (pt.k) {
+    case 'bati_sans_plan': return 'Building visible on the aerial survey with no significant building on the cadastral plan — to be reviewed.';
+    case 'ecart_sans_aut': return 'Footprint gap of ' + (pc || '?') + ' % with no authorisation in Sitadel — verification with the town hall is essential.';
+    case 'ecart': return 'Footprint gap of ' + (pc || '?') + ' % (provisional 5 % threshold) — to be reviewed.';
+    case 'bati_sans_aut': return 'Building present, no authorisation in Sitadel (pre-2013 files and minor declarations are outside its scope) — list of authorisations to be obtained from the town hall.';
+    case 'refus': return 'Application ' + ref + ' refused by the City of Paris' + (pt.date ? ' on ' + pt.date : '') + '; check with the seller that the refused works were not carried out.';
+    case 'sans_decision': return 'Application ' + ref + ' filed with the City of Paris' + (pt.date ? ' on ' + pt.date : '') + ', no known decision; ask the seller about its status (under review, granted, refused or withdrawn).';
+    case 'daact': return 'Completion statement (DAACT) not found' + (ref ? ' for ' + ref : '') + ' — document to obtain.';
+    case 'daact_future': return 'Completion statement dated after today in Sitadel — inconsistent date, to be checked with the town hall.';
+    case 'delai': return 'Period for challenging compliance (art. R. 462-6) possibly still running — to be checked against the date the town hall received the completion statement.';
+    case 'multi_doc': return 'Several planning documents returned by the Géoportail de l\'urbanisme — applicable document to be confirmed.';
+    case 'pm1': return 'Risk prevention plan easement (PM1) on the plot — regulatory zoning of the plan to be checked.';
+    default: return pt.t;
+  }
+}
+
 /* 29/12/2026 (JFD : « j'aimerais un sommaire puis un executive summary dans le doc », « en page de garde tu mets un plan
-   satellite ») : matière commune au PDF et au Word. Rien n'est inventé : tout vient des agrégats et des points d'attention. */
-function matiereSynthese(){
+   satellite ») : matière commune au PDF et au Word. Rien n'est inventé : tout vient des agrégats et des points d'attention.
+   29/12/2026, relecture : une panne de source ne déclenche plus « Alerte » (verdict « Analyse incomplète ») ; points triés par
+   gravité ; refus et demandes sans décision comptés ; rubriques « Actions à mener » et « Régime d'urbanisme » ; « Aucun point »
+   en vert ; version anglaise (lang = 'en'). */
+function matiereSynthese(lang){
+  const en = lang === 'en';
   const pts = pointsAttention();
+  pts.forEach(p => { if (!p.k) p.k = naturePoint(p.t); });
   const ags = GROUPES.map(g => ({ g, ag: agreger(g) }));
   const nbParc = ags.reduce((n, x) => n + x.g.items.length, 0);
   const communes = [...new Set(ags.map(x => x.ag.commune))];
@@ -2106,36 +2184,122 @@ function matiereSynthese(){
   const auts = ags.flatMap(x => x.ag.autorisations.map(v => v.au));
   const nbVille = auts.filter(a => a.source === 'Ville de Paris').length, nbSitadel = auts.length - nbVille;
   const refus = auts.filter(a => a.etatCode === 'VR').length, sansDecision = auts.filter(a => a.etatCode === 'V0').length;
-  const sansAchevement = pts.filter(p => /^DAACT non retrouvée/.test(p.t)).length;
+  const sansAchevement = pts.filter(p => p.k === 'daact').length;
   const titres = ags.map(x => x.ag.titre);
   const s2 = n => n > 1 ? 's' : '';
-  const perimetre = nbParc + ' parcelle' + s2(nbParc) + (cont ? ', ' + fnum(cont) + ' m² de contenance' : '') + ', sur ' + communes.length + ' commune' + s2(communes.length) +
-    ' (' + communes.slice(0, 4).join(', ') + (communes.length > 4 ? '…' : '') + ') — données relevées le ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) + '.';
-  const nbCarmin = pts.filter(p => p.n === 'carmin').length;
-  const verdict = nbCarmin
-    ? { niv: 'carmin', titre: 'Alerte', texte: 'Au moins un point appelle une vérification en mairie avant tout engagement (' + nbCarmin + ' alerte' + s2(nbCarmin) + ' sur ' + pts.length + ' point' + s2(pts.length) + ' relevé' + s2(pts.length) + ').' }
-    : pts.length
-      ? { niv: 'orange', titre: 'Points à instruire', texte: pts.length + ' point' + s2(pts.length) + ' appelle' + (pts.length > 1 ? 'nt' : '') + ' une pièce ou une vérification ; à ce stade, aucune irrégularité n\'est établie.' }
-      : { niv: 'canard', titre: 'Aucun point d\'attention relevé', texte: 'Les sources consultées ne font ressortir aucun point d\'attention ; cela ne vaut pas constat de régularité des constructions.' };
+  const jour = new Date().toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const lesCommunes = communes.slice(0, 4).join(', ') + (communes.length > 4 ? '…' : '');
+  const perimetre = en
+    ? nbParc + ' plot' + s2(nbParc) + (cont ? ', ' + fnum(cont) + ' m² in area' : '') + ', in ' + communes.length + (communes.length > 1 ? ' municipalities' : ' municipality') + ' (' + lesCommunes + ') — data collected on ' + jour + '.'
+    : nbParc + ' parcelle' + s2(nbParc) + (cont ? ', ' + fnum(cont) + ' m² de contenance' : '') + ', sur ' + communes.length + ' commune' + s2(communes.length) + ' (' + lesCommunes + ') — données relevées le ' + jour + '.';
+  // les pannes de source ne sont pas des constats sur le bien : elles sortent du classement et du verdict « Alerte »
+  const pannes = pts.filter(p => p.k === 'panne');
+  const lourds = pts.filter(p => p.k !== 'panne').sort((x, y) => (POIDS_POINT[x.k] || 50) - (POIDS_POINT[y.k] || 50));
+  const nbAlerte = lourds.filter(p => p.n === 'carmin').length, nL = lourds.length;
+  let verdict;
+  if (nbAlerte) verdict = { niv: 'carmin', titre: en ? 'Red flag' : 'Alerte',
+    texte: en ? 'At least one item requires verification with the town hall before any commitment (' + nbAlerte + ' red flag' + s2(nbAlerte) + ' out of ' + nL + ' item' + s2(nL) + ' noted).'
+              : 'Au moins un point appelle une vérification en mairie avant tout engagement (' + nbAlerte + ' alerte' + s2(nbAlerte) + ' sur ' + nL + ' point' + s2(nL) + ' relevé' + s2(nL) + ').' };
+  else if (pannes.length) verdict = { niv: 'gris', titre: en ? 'Incomplete analysis' : 'Analyse incomplète',
+    texte: en ? 'At least one source did not respond: the analysis must be run again before concluding.' + (nL ? ' ' + nL + ' item' + s2(nL) + ' already noted for review.' : '')
+              : 'Au moins une source n\'a pas répondu : l\'analyse est à relancer avant de conclure.' + (nL ? ' ' + nL + ' point' + s2(nL) + ' déjà relevé' + s2(nL) + ', à instruire.' : '') };
+  else if (nL) verdict = { niv: 'orange', titre: en ? 'Items to review' : 'Points à instruire',
+    texte: en ? nL + ' item' + s2(nL) + ' require' + (nL > 1 ? '' : 's') + ' a document or a verification; at this stage, no irregularity is established.'
+              : nL + ' point' + s2(nL) + ' appelle' + (nL > 1 ? 'nt' : '') + ' une pièce ou une vérification ; à ce stade, aucune irrégularité n\'est établie.' };
+  else verdict = { niv: 'vert', titre: en ? 'No item noted' : 'Aucun point d\'attention relevé',
+    texte: en ? 'The sources consulted reveal no item of concern; this does not amount to a finding that the buildings are compliant.'
+              : 'Les sources consultées ne font ressortir aucun point d\'attention ; cela ne vaut pas constat de régularité des constructions.' };
   const chiffres = [];
-  chiffres.push(auts.length ? auts.length + ' autorisation' + s2(auts.length) + ' ou dossier' + s2(auts.length) + ' relevé' + s2(auts.length) +
-    (nbVille ? ' (' + nbSitadel + ' par Sitadel, ' + nbVille + ' par le fichier de la Ville de Paris)' : ' par Sitadel') + '.' : 'Aucune autorisation relevée dans les sources consultées.');
-  if (refus) chiffres.push(refus + ' dossier' + s2(refus) + ' refusé' + s2(refus) + ' par la Ville de Paris.');
-  if (sansDecision) chiffres.push(sansDecision + ' dossier' + s2(sansDecision) + ' de la Ville de Paris sans décision renseignée.');
-  if (sansAchevement) chiffres.push(sansAchevement + ' permis sans déclaration d\'achèvement retrouvée.');
-  const ecarts = ags.filter(x => x.ag.ecart !== null && !x.ag.erreursA3.length).map(x => ({ t: x.ag.titre, e: x.ag.ecart })).sort((a, b) => Math.abs(b.e) - Math.abs(a.e));
-  if (ecarts.length) chiffres.push('Écart d\'emprise le plus fort entre plan cadastral et photogrammétrie : ' + (ecarts[0].e >= 0 ? '+' : '') + (ecarts[0].e * 100).toFixed(1) + ' % (' + ecarts[0].t + ').');
-  const manque = [];
-  for (const x of ags) {
-    if (x.ag.sansA1.length) manque.push('Sitadel indisponible — à retraiter : ' + x.ag.sansA1.join(', ') + '.');
-    if (x.ag.villeErreurs.length) manque.push('Fichier de la Ville de Paris non consulté : ' + x.ag.villeErreurs.join(', ') + '.');
-    if (x.ag.regime.erreurs.length) manque.push('Régime d\'urbanisme indisponible (Géoportail de l\'urbanisme) : ' + x.ag.titre + '.');
-    if (x.ag.erreursA3.length) manque.push('Emprises bâties indisponibles : ' + x.ag.erreursA3.join(', ') + '.');
+  if (en) {
+    chiffres.push(auts.length ? auts.length + ' authorisation' + s2(auts.length) + ' or file' + s2(auts.length) + ' found' +
+      (nbVille ? ' (' + nbSitadel + ' from Sitadel, ' + nbVille + ' from the City of Paris register)' : ' in Sitadel') + '.' : 'No authorisation found in the sources consulted.');
+    if (refus) chiffres.push(refus + ' application' + s2(refus) + ' refused by the City of Paris.');
+    if (sansDecision) chiffres.push(sansDecision + ' City of Paris file' + s2(sansDecision) + ' with no recorded decision.');
+    if (sansAchevement) chiffres.push(sansAchevement + ' permit' + s2(sansAchevement) + ' with no completion statement (DAACT) found.');
+  } else {
+    chiffres.push(auts.length ? auts.length + ' autorisation' + s2(auts.length) + ' ou dossier' + s2(auts.length) + ' relevé' + s2(auts.length) +
+      (nbVille ? ' (' + nbSitadel + ' par Sitadel, ' + nbVille + ' par le fichier de la Ville de Paris)' : ' par Sitadel') + '.' : 'Aucune autorisation relevée dans les sources consultées.');
+    if (refus) chiffres.push(refus + ' dossier' + s2(refus) + ' refusé' + s2(refus) + ' par la Ville de Paris.');
+    if (sansDecision) chiffres.push(sansDecision + ' dossier' + s2(sansDecision) + ' de la Ville de Paris sans décision renseignée.');
+    if (sansAchevement) chiffres.push(sansAchevement + ' permis sans déclaration d\'achèvement retrouvée.');
   }
-  return { pts, top: pts.slice(0, 3), autres: Math.max(0, pts.length - 3), perimetre, verdict, chiffres, manque, titres,
+  const ecarts = ags.filter(x => x.ag.ecart !== null && !x.ag.erreursA3.length).map(x => ({ t: x.ag.titre, e: x.ag.ecart })).sort((a, b) => Math.abs(b.e) - Math.abs(a.e));
+  if (ecarts.length) chiffres.push((en ? 'Largest footprint gap between the cadastral plan and the aerial survey: ' : 'Écart d\'emprise le plus fort entre plan cadastral et photogrammétrie : ') +
+    (ecarts[0].e >= 0 ? '+' : '') + (ecarts[0].e * 100).toFixed(1) + ' % (' + ecarts[0].t + ').');
+  const parcG = GROUPES.flatMap(g => g.items.filter(it => it.rA3 && !it.rA3.erreur && it.rA3.parcelle)
+    .map(it => ({ geo: it.rA3.parcelle, texte: String(it.p.section).toUpperCase() + ' ' + String(parseInt(it.p.numero, 10)) })));
+  const manque = [], regime = [];
+  for (const x of ags) {
+    if (x.ag.sansA1.length) manque.push((en ? 'Sitadel unavailable — to be run again: ' : 'Sitadel indisponible — à retraiter : ') + x.ag.sansA1.join(', ') + '.');
+    if (x.ag.villeErreurs.length) manque.push((en ? 'City of Paris register not consulted: ' : 'Fichier de la Ville de Paris non consulté : ') + x.ag.villeErreurs.join(', ') + '.');
+    if (x.ag.regime.erreurs.length) manque.push((en ? 'Planning rules unavailable (Géoportail de l\'urbanisme): ' : 'Régime d\'urbanisme indisponible (Géoportail de l\'urbanisme) : ') + x.ag.titre + '.');
+    if (x.ag.erreursA3.length) manque.push((en ? 'Building footprints unavailable: ' : 'Emprises bâties indisponibles : ') + x.ag.erreursA3.join(', ') + '.');
+    // régime d'urbanisme : document, zone et servitudes de chaque parcelle ou unité
+    const r = x.ag.regime, morceaux = [];
+    const docs = [...new Set((r.documents || []).map(d => d.type).filter(Boolean))];
+    const zones = (r.zones || []).map(z => z.libelle).filter(Boolean);
+    const sups = [...new Set((r.sups || []).map(q => q.type).filter(Boolean))];
+    if (r.rnu === true) morceaux.push(en ? 'national planning rules (RNU)' : 'règlement national d\'urbanisme');
+    if (docs.length) morceaux.push((en ? 'planning document ' : 'document ') + docs.join(', '));
+    if (zones.length) morceaux.push((en ? 'zone ' : 'zone ') + zones.join(', '));
+    if (sups.length) morceaux.push((en ? 'public-utility easement' : 'servitude') + s2(sups.length) + ' ' + sups.join(', '));
+    if (morceaux.length) regime.push(x.ag.titre + (en ? ': ' : ' : ') + morceaux.join(en ? '; ' : ' ; ') + '.');
+  }
+  // actions à mener : une ligne par nature de point, avec les parcelles concernées
+  const ou = ks => { const l = [...new Set(lourds.filter(p => ks.includes(p.k)).map(p => p.p))]; return l.length ? l.slice(0, 4).join(' ; ') + (l.length > 4 ? '…' : '') : null; };
+  const actions = [], act = (ks, fr, an) => { const o = ou(ks); if (o) actions.push((en ? an : fr) + o + '.'); };
+  act(['bati_sans_plan', 'ecart_sans_aut', 'bati_sans_aut'], 'Demander à la mairie le relevé des autorisations d\'urbanisme délivrées : ', 'Ask the town hall for the list of planning authorisations granted: ');
+  act(['ecart'], 'Interroger le vendeur sur les travaux réalisés depuis la dernière autorisation, au vu de l\'écart d\'emprise : ', 'Ask the seller about the works carried out since the last authorisation, given the footprint gap: ');
+  act(['refus'], 'Vérifier auprès du vendeur que les travaux refusés n\'ont pas été réalisés : ', 'Check with the seller that the refused works were not carried out: ');
+  act(['sans_decision'], 'Interroger le vendeur sur l\'état des demandes sans décision connue : ', 'Ask the seller about the status of the applications with no known decision: ');
+  act(['daact'], 'Demander au vendeur, et à défaut à la mairie, la déclaration d\'achèvement des travaux (DAACT) : ', 'Ask the seller, failing which the town hall, for the completion statement (DAACT): ');
+  act(['daact_future', 'delai'], 'Vérifier en mairie la date de réception de la déclaration d\'achèvement : ', 'Check with the town hall the date on which the completion statement was received: ');
+  act(['multi_doc'], 'Faire confirmer par la mairie le document d\'urbanisme opposable : ', 'Have the town hall confirm which planning document applies: ');
+  act(['pm1'], 'Vérifier le zonage réglementaire du plan de prévention des risques : ', 'Check the regulatory zoning of the risk prevention plan: ');
+  if (pannes.length) actions.push(en ? 'Run the analysis again: at least one source did not respond.' : 'Relancer l\'analyse : au moins une source n\'a pas répondu.');
+  const lib = en ? {
+    perimetre: 'Scope', top3: 'The three most significant items', tous: 'Items noted', actions: 'Actions to take', regime: 'Planning rules', chiffres: 'Key figures',
+    manque: 'What is still missing to conclude', toutRepondu: 'All the sources consulted responded.',
+    autres: n => (n > 1 ? 'The ' + n + ' other items are' : 'The other item is') + ' set out in the French section « Points d\'attention et alertes ».',
+    note: 'English summary provided for convenience; the French text prevails.', etabli: 'Prepared on ' + jour + ' — internal working document.'
+  } : {
+    perimetre: 'Périmètre', top3: 'Les trois points les plus lourds', tous: 'Les points relevés', actions: 'Actions à mener', regime: 'Régime d\'urbanisme', chiffres: 'En chiffres',
+    manque: 'Ce qui manque encore pour conclure', toutRepondu: 'Toutes les sources consultées ont répondu.',
+    autres: n => (n > 1 ? 'Les ' + n + ' autres points figurent' : 'L\'autre point figure') + ' dans la partie « Points d\'attention et alertes ».',
+    note: null, etabli: 'Établie le ' + jour + ' — document de travail interne.'
+  };
+  return { en, lib, pts, lourds, top: lourds.slice(0, 3), autres: Math.max(0, lourds.length - 3), perimetre, verdict, chiffres, manque, regime, actions, titres,
            perimetreCourt: titres.slice(0, 3).join(' · ') + (titres.length > 3 ? ' · et ' + (titres.length - 3) + ' autre' + s2(titres.length - 3) : ''),
-           geos: ags.flatMap(x => x.ag.geos),
+           geos: parcG.map(x => x.geo), etiquettes: parcG.map(x => x.texte), lignes: lignesRecap(),
            dateLongue: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) };
+}
+
+/* 29/12/2026 (JFD : « l'adresse on peut la tirer des bases de données ») : adresses pour la page de garde.
+   À Paris : les adresses de la Base Adresse Nationale situées DANS la parcelle (déjà relevées pour le fichier de la Ville).
+   Ailleurs : l'adresse la plus proche du centre de la parcelle (BAN) — approchée, et dite comme telle sur la garde. */
+const ADR_GARDE = new Map();
+async function adressesGarde(){
+  const out = []; let approx = false;
+  for (const g of GROUPES) {
+    const ag = agreger(g);
+    if (ag.villeAdresses.length) { ag.villeAdresses.forEach(a => out.push(a)); continue; }
+    for (const it of g.items) {
+      if (!it.rA3 || it.rA3.erreur || !it.rA3.parcelle) continue;
+      const cle = (it.p.insee || '') + '|' + refLabel(it.p);
+      if (!ADR_GARDE.has(cle)) {
+        let lib = null;
+        try {
+          const c = turf.centroid(it.rA3.parcelle).geometry.coordinates;
+          const rep = await (await fetch('https://api-adresse.data.gouv.fr/reverse/?lon=' + c[0] + '&lat=' + c[1] + '&limit=1')).json();
+          const p0 = rep.features && rep.features[0] && rep.features[0].properties;
+          if (p0 && p0.label) lib = p0.label;
+        } catch (e) {}
+        ADR_GARDE.set(cle, lib);
+      }
+      if (ADR_GARDE.get(cle)) { out.push(ADR_GARDE.get(cle)); approx = true; }
+    }
+  }
+  return { adresses: [...new Set(out)], approx };
 }
 
 /* 29/12/2026 : habillage des documents aligné sur VITIS — logo réuni FIDAL Notaires / Notaires de France (le même que
@@ -2170,31 +2334,66 @@ $('expPdf').onclick = async () => {
     // ------- page de garde : titre, périmètre, plan satellite (photo aérienne actuelle, toutes les parcelles) -------
     const SYN = matiereSynthese();
     const SOM = { page: 0, y: 0, pages: {}, fiches: [] };
-    pdf.setTextColor(...NUIT); pdf.setFont(SERIF, SERIF_STYLE); pdf.setFontSize(24);
-    pdf.text('Autorisations d\'urbanisme', 105, 48, { align: 'center' });
-    pdf.text('et bâti réel par parcelle', 105, 58, { align: 'center' });
-    pdf.setFont('helvetica','normal'); pdf.setFontSize(11); pdf.setTextColor(...NOIR);
-    const lignesPer = pdf.splitTextToSize(pdfTxt(SYN.perimetreCourt || 'Aucune parcelle analysée'), 170).slice(0, 3);
-    pdf.text(lignesPer, 105, 69, { align: 'center' });
-    let gyG = 69 + lignesPer.length * 5 + 5;
+    pdf.setTextColor(...NUIT); pdf.setFont(SERIF, SERIF_STYLE); pdf.setFontSize(23);
+    pdf.text('Relevé des autorisations d\'urbanisme', 105, 46, { align: 'center' });
+    pdf.text('et du bâti réel', 105, 56, { align: 'center' });
+    let gyG = 67;
+    // adresse(s), tirée(s) de la Base Adresse Nationale
+    btn.textContent = 'Génération… page de garde';
+    const ADR = await adressesGarde();
+    if (ADR.adresses.length) {
+      pdf.setFont('helvetica','bold'); pdf.setFontSize(12); pdf.setTextColor(...NUIT);
+      const lignesAdr = pdf.splitTextToSize(pdfTxt(ADR.adresses.slice(0, 4).join(' · ') + (ADR.adresses.length > 4 ? ' · …' : '') + (ADR.approx ? ' *' : '')), 170).slice(0, 3);
+      pdf.text(lignesAdr, 105, gyG, { align: 'center' });
+      gyG += lignesAdr.length * 5.4 + 3;
+    }
+    // tableau des parcelles
+    {
+      const LG = SYN.lignes, MAXG = 8, xG = 40, wG = 130;
+      const colsG = [ { t: 'Commune', x: xG + 2 }, { t: 'Section', x: xG + 70 }, { t: 'N°', x: xG + 90 }, { t: 'Contenance', x: xG + 104 } ];
+      pdf.setFillColor(...NUIT); pdf.rect(xG, gyG - 4.4, wG, 6.4, 'F');
+      pdf.setFont('helvetica','bold'); pdf.setFontSize(8.5); pdf.setTextColor(255,255,255);
+      colsG.forEach(c => pdf.text(c.t, c.x, gyG));
+      gyG += 6.4;
+      pdf.setFont('helvetica','normal'); pdf.setFontSize(9); pdf.setTextColor(...NOIR);
+      LG.slice(0, MAXG).forEach(l => {
+        pdf.text(pdfTxt(l.commune).slice(0, 38), colsG[0].x, gyG); pdf.text(pdfTxt(l.section), colsG[1].x, gyG); pdf.text(pdfTxt(l.numero), colsG[2].x, gyG);
+        pdf.text(l.contenance !== null ? fnum(l.contenance) + ' m²' : '—', colsG[3].x, gyG);
+        pdf.setDrawColor(218,223,228); pdf.setLineWidth(0.15); pdf.line(xG, gyG + 1.8, xG + wG, gyG + 1.8);
+        gyG += 5.4;
+      });
+      if (LG.length > MAXG) {
+        pdf.setFont('helvetica','italic'); pdf.setFontSize(8); pdf.setTextColor(...GRIS);
+        pdf.text('… et ' + (LG.length - MAXG) + ' autre' + (LG.length - MAXG > 1 ? 's' : '') + ' parcelle' + (LG.length - MAXG > 1 ? 's' : '') + ' : liste complète dans « Parcelles analysées ».', xG + 2, gyG); gyG += 5;
+      }
+      if (ADR.approx) {
+        pdf.setFont('helvetica','italic'); pdf.setFontSize(7.5); pdf.setTextColor(...GRIS);
+        pdf.text('* adresse la plus proche du centre de la parcelle selon la Base Adresse Nationale.', xG + 2, gyG + 0.5); gyG += 4.5;
+      }
+      gyG += 3;
+    }
+    // plan satellite : photo aérienne actuelle, section et numéro incrustés
     try {
       if (SYN.geos.length) {
-        btn.textContent = 'Génération… page de garde';
-        const imgG = await carteExportImage(SYN.geos, FONDS_EXPORT[1], []);
+        const imgG = await carteExportImage(SYN.geos, FONDS_EXPORT[1], [], SYN.etiquettes);
         if (imgG) {
-          const cw = 130, ch = cw * imgG.h / imgG.w;
-          pdf.addImage(imgG.data, 'PNG', (210 - cw) / 2, gyG, cw, ch);
-          pdf.setDrawColor(...GRIS); pdf.setLineWidth(0.2); pdf.rect((210 - cw) / 2, gyG, cw, ch);
-          pdf.setFont('helvetica','italic'); pdf.setFontSize(8); pdf.setTextColor(...GRIS);
-          pdf.text('Photo aérienne actuelle (IGN) — parcelles analysées en carmin', 105, gyG + ch + 5, { align: 'center' });
-          gyG += ch + 10;
+          const cw = Math.max(70, Math.min(130, 232 - gyG)), ch = cw * imgG.h / imgG.w, xI = (210 - cw) / 2;
+          // la photo de garde est réencodée en JPEG : elle pèserait plusieurs mégaoctets en PNG
+          const jpgG = await new Promise(res => { const im = new Image();
+            im.onload = () => { try { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); res(c.toDataURL('image/jpeg', 0.86)); } catch (e) { res(null); } };
+            im.onerror = () => res(null); im.src = imgG.data; });
+          pdf.addImage(jpgG || imgG.data, jpgG ? 'JPEG' : 'PNG', xI, gyG, cw, ch);
+          pdf.setDrawColor(...GRIS); pdf.setLineWidth(0.2); pdf.rect(xI, gyG, cw, ch);
+          pdf.setFont('helvetica','normal'); pdf.setFontSize(7); pdf.setTextColor(...GRIS);
+          pdf.text('Photo aérienne : IGN — Géoplateforme', xI + cw, gyG + ch + 3, { align: 'right' });
+          gyG += ch + 6;
         }
       }
     } catch (e) { /* pas de vue aérienne : la garde reste sans image */ }
-    gyG = Math.max(gyG + 8, 236);
+    gyG = Math.max(gyG + 8, 244);
     pdf.setFont('helvetica','normal'); pdf.setFontSize(10.5); pdf.setTextColor(...NUIT);
     pdf.text(pdfTxt('Fiche établie le ' + SYN.dateLongue), 105, gyG, { align: 'center' });
-    pdf.setFontSize(8.5); pdf.setTextColor(...GRIS);
+    pdf.setFont('helvetica','italic'); pdf.setFontSize(8.5); pdf.setTextColor(...GRIS);
     pdf.text('Document de travail interne — ne fait pas foi de la régularité des constructions', 105, gyG + 6, { align: 'center' });
 
     // ------- page 2 : sommaire (rempli en fin de construction, quand les pages sont connues) puis executive summary -------
@@ -2208,40 +2407,69 @@ $('expPdf').onclick = async () => {
     titreRub('Sommaire', sy);
     SOM.page = pdf.getNumberOfPages(); SOM.y = sy + 10;
     const SOM_MAX = 18, nbFichesSom = Math.min(GROUPES.length, SOM_MAX);
-    sy = SOM.y + (5 + nbFichesSom + (GROUPES.length > SOM_MAX ? 1 : 0)) * 5.6 + 8;
+    sy = SOM.y + (6 + nbFichesSom + (GROUPES.length > SOM_MAX ? 1 : 0)) * 5.6 + 8;
     SOM.pages.exec = pdf.getNumberOfPages();
     titreRub('Executive summary', sy); sy += 10;
     const ecrS = (texte, o) => {
-      o = Object.assign({ taille: 9.5, gras: false, italique: false, coul: NOIR, retrait: 0, apres: 2.2, puce: null }, o || {});
-      pdf.setFont('helvetica', o.gras ? 'bold' : (o.italique ? 'italic' : 'normal')); pdf.setFontSize(o.taille);
+      o = Object.assign({ taille: 9.5, gras: false, italique: false, coul: NOIR, retrait: 0, apres: 2.2, puce: null, petite: false }, o || {});
+      pdf.setFont('helvetica', o.gras ? (o.italique ? 'bolditalic' : 'bold') : (o.italique ? 'italic' : 'normal')); pdf.setFontSize(o.taille);
       const ls = pdf.splitTextToSize(pdfTxt(texte), 186 - o.retrait);
       if (sy + ls.length * 4.4 > 276) { pdf.addPage(); sy = 22; }
-      if (o.puce) { pdf.setFillColor(...o.puce); pdf.rect(GX, sy - 2.6, 2.6, 2.6, 'F'); }
+      if (o.puce) { const cp = o.petite ? 1.7 : 2.6; pdf.setFillColor(...o.puce); pdf.rect(GX + (o.petite ? 0.6 : 0), sy - cp - (o.petite ? 0.5 : 0), cp, cp, 'F'); }
       pdf.setTextColor(...o.coul); pdf.text(ls, GX + o.retrait, sy);
       sy += ls.length * 4.4 + o.apres;
     };
-    const COUL_S = { carmin: CARMIN, orange: ORANGE, canard: CANARD };
-    ecrS('Périmètre', { gras: true, coul: NUIT, apres: 0.6 });
-    ecrS(SYN.perimetre, { apres: 4 });
-    ecrS(SYN.verdict.titre, { gras: true, taille: 11, coul: COUL_S[SYN.verdict.niv], puce: COUL_S[SYN.verdict.niv], retrait: 5, apres: 0.8 });
-    ecrS(SYN.verdict.texte, { retrait: 5, apres: 4.5 });
-    if (SYN.top.length) {
-      ecrS(SYN.pts.length > 3 ? 'Les trois points les plus lourds' : 'Les points relevés', { gras: true, coul: NUIT, apres: 1.2 });
-      for (const pt of SYN.top) {
-        ecrS(pt.p, { gras: true, coul: COUL_S[pt.n] || ORANGE, puce: COUL_S[pt.n] || ORANGE, retrait: 5, apres: 0.4 });
-        ecrS(pt.t, { taille: 9, retrait: 5, apres: 2.4 });
+    const COUL_S = { carmin: CARMIN, orange: ORANGE, canard: CANARD, vert: [46,125,87], gris: GRIS };
+    const pageSyn = S => {
+      const L = S.lib, rub = { gras: true, coul: NUIT, apres: 1.2 };
+      ecrS(L.perimetre, { gras: true, coul: NUIT, apres: 0.6 });
+      ecrS(S.perimetre, { apres: 4 });
+      // verdict d'ensemble : dans un encadré teinté, pour ne pas le confondre avec la liste des points qui suit (JFD, 29/12)
+      {
+        const cV = COUL_S[S.verdict.niv] || GRIS, fondV = { carmin: [250,236,240], orange: [253,243,230], canard: [232,243,244], vert: [232,244,237], gris: [238,241,244] }[S.verdict.niv] || [238,241,244];
+        pdf.setFont('helvetica','normal'); pdf.setFontSize(9.5);
+        const lsV = pdf.splitTextToSize(pdfTxt(S.verdict.texte), 178);
+        const hV = 10.5 + lsV.length * 4.4 + 2.5;
+        if (sy + hV > 276) { pdf.addPage(); sy = 22; }
+        pdf.setFillColor(...fondV); pdf.rect(GX - 2, sy - 4, 190, hV, 'F');
+        pdf.setFillColor(...cV); pdf.rect(GX - 2, sy - 4, 1.6, hV, 'F');
+        pdf.setFont('helvetica','bold'); pdf.setFontSize(12); pdf.setTextColor(...cV); pdf.text(pdfTxt(S.verdict.titre), GX + 3, sy + 1.8);
+        pdf.setFont('helvetica','normal'); pdf.setFontSize(9.5); pdf.setTextColor(...NOIR); pdf.text(lsV, GX + 3, sy + 7.6);
+        sy += hV + 4;
       }
-      if (SYN.autres) ecrS((SYN.autres > 1 ? 'Les ' + SYN.autres + ' autres points figurent' : 'L\'autre point figure') + ' dans la partie « Points d\'attention et alertes ».', { taille: 8.5, italique: true, coul: GRIS, apres: 3 });
-      sy += 1.5;
-    }
-    ecrS('En chiffres', { gras: true, coul: NUIT, apres: 1.2 });
-    for (const c of SYN.chiffres) ecrS(c, { taille: 9, puce: CANARD, retrait: 5, apres: 1.4 });
-    sy += 2.5;
-    ecrS('Ce qui manque encore pour conclure', { gras: true, coul: NUIT, apres: 1.2 });
-    if (SYN.manque.length) for (const c of SYN.manque) ecrS(c, { taille: 9, puce: CARMIN, retrait: 5, apres: 1.4 });
-    else ecrS('Toutes les sources consultées ont répondu.', { taille: 9 });
-    ecrS('Les pièces à obtenir (déclarations d\'achèvement, relevé des autorisations en mairie) sont listées dans les points d\'attention.', { taille: 8.5, italique: true, coul: GRIS, apres: 3 });
-    ecrS('Établie le ' + SYN.dateLongue + ' — document de travail interne.', { taille: 8, italique: true, coul: GRIS });
+      if (S.top.length) {
+        ecrS(S.lourds.length > 3 ? L.top3 : L.tous, rub);
+        for (const pt of S.top) {
+          ecrS(pt.p, { gras: true, taille: 9, coul: NOIR, puce: COUL_S[pt.n] || ORANGE, petite: true, retrait: 5, apres: 0.3 });
+          ecrS(S.en ? pointEn(pt) : pt.t, { taille: 9, retrait: 5, apres: 2.2 });
+        }
+        if (S.autres) ecrS(L.autres(S.autres), { taille: 8.5, italique: true, coul: GRIS, apres: 3 });
+        sy += 1.5;
+      }
+      if (S.actions.length) {
+        ecrS(L.actions, rub);
+        S.actions.forEach((t, i) => ecrS((i + 1) + '. ' + t, { taille: 9, retrait: 5, apres: 1.4 }));
+        sy += 2.5;
+      }
+      if (S.regime.length) {
+        ecrS(L.regime, rub);
+        for (const c of S.regime) ecrS(c, { taille: 9, puce: NUIT, retrait: 5, apres: 1.4 });
+        sy += 2.5;
+      }
+      ecrS(L.chiffres, rub);
+      for (const c of S.chiffres) ecrS(c, { taille: 9, puce: CANARD, retrait: 5, apres: 1.4 });
+      sy += 2.5;
+      ecrS(L.manque, rub);
+      if (S.manque.length) for (const c of S.manque) ecrS(c, { taille: 9, puce: CARMIN, retrait: 5, apres: 1.4 });
+      else ecrS(L.toutRepondu, { taille: 9 });
+      if (L.note) ecrS(L.note, { taille: 8.5, italique: true, coul: GRIS, apres: 3 });
+    };
+    pageSyn(SYN);
+    // version anglaise de la synthèse, sur sa propre page
+    pdf.addPage(); sy = 24;
+    SOM.pages.execEn = pdf.getNumberOfPages();
+    titreRub('Executive summary — English version', sy); sy += 10;
+    pageSyn(matiereSynthese('en'));
 
     // ------- page suivante : récapitulatif des parcelles -------
     pdf.addPage();
@@ -2373,7 +2601,7 @@ $('expPdf').onclick = async () => {
       const ecrire = (texte, opts) => {
         const o = Object.assign({ taille: 9, gras: false, coul: NOIR, avant: 0, italique: false }, opts || {});
         dy += o.avant;
-        pdf.setFont('helvetica', o.gras ? 'bold' : (o.italique ? 'italic' : 'normal'));
+        pdf.setFont('helvetica', o.gras ? (o.italique ? 'bolditalic' : 'bold') : (o.italique ? 'italic' : 'normal'));
         pdf.setFontSize(o.taille); pdf.setTextColor(...o.coul);
         const lignes = pdf.splitTextToSize(pdfTxt(texte), DW);
         if (dy + lignes.length * (o.taille * 0.42) > 280) { pdf.addPage(); dy = 20; }
@@ -2408,8 +2636,8 @@ $('expPdf').onclick = async () => {
       dy += 3;
 
       // grille libellé / valeur (deux colonnes)
-      const paire = (label, val) => {
-        pdf.setFont('helvetica','normal'); pdf.setFontSize(8); pdf.setTextColor(...GRIS);
+      const paire = (label, val, ital) => {
+        pdf.setFont('helvetica', ital ? 'italic' : 'normal'); pdf.setFontSize(8); pdf.setTextColor(...GRIS);
         const lignesV = pdf.splitTextToSize(pdfTxt(String(val)), DW - 46);
         if (dy + lignesV.length * 3.4 > 280) { pdf.addPage(); dy = 20; }
         pdf.text(pdfTxt(label), DX, dy);
@@ -2446,8 +2674,8 @@ $('expPdf').onclick = async () => {
       // 3 — autorisations
       bandeauSection('3 · AUTORISATIONS D\'URBANISME — ' + (m.ag.paris ? 'SITADEL ET VILLE DE PARIS' : 'SITADEL (DEPUIS 2013)'));
       for (const l of m.lignesA1) {
-        if (l.niv === 'titre')      ecrire(l.t, { gras: true, coul: NUIT, avant: 2 });
-        else if (l.niv === 'paire') paire(l.label, l.val);
+        if (l.niv === 'titre')      ecrire(l.t, { gras: true, italique: !!l.ital, coul: NUIT, avant: 2 });
+        else if (l.niv === 'paire') paire(l.label, l.val, l.ital);
         else if (l.niv === 'vigilance') ecrire(l.t, { taille: 8.5, gras: true, coul: ORANGE, avant: 1 });
         else if (l.niv === 'erreur') ecrire(l.t, { gras: true, coul: CARMIN });
         else ecrire(l.t, { taille: 8, italique: true, coul: GRIS });
@@ -2487,6 +2715,7 @@ $('expPdf').onclick = async () => {
         yS += 5.6;
       };
       ligneSom('Executive summary', SOM.pages.exec, 0, true);
+      ligneSom('Executive summary — English version', SOM.pages.execEn, 0, true);
       ligneSom('Parcelles analysées', SOM.pages.parcelles, 0, true);
       ligneSom('Points d\'attention et alertes', SOM.pages.points, 0, true);
       ligneSom('Rappel des délais applicables', SOM.pages.delais, 0, true);
@@ -2531,30 +2760,51 @@ $('expWord').onclick = async () => {
     const titreW = (texte, id, avant, saut) => new D.Paragraph({ pageBreakBefore: !!saut,
       border: { bottom: { style: D.BorderStyle.SINGLE, size: 8, color: NUIT, space: 3 } }, spacing: { before: avant == null ? 280 : avant, after: 120 }, keepNext: true,
       children: [ new D.Bookmark({ id: id, children: [ new D.TextRun({ text: texte, font: 'Segoe UI', size: 26, bold: true, color: NUIT }) ] }) ] });
-    enfants.push(P(T('Autorisations d’urbanisme', { size: 52, bold: true, color: NUIT }), { alignment: CENTRE, spacing: { before: 900 } }));
-    enfants.push(P(T('et bâti réel par parcelle', { size: 52, bold: true, color: NUIT }), { alignment: CENTRE, spacing: { after: 240 } }));
-    enfants.push(P(T(SYN.perimetreCourt || 'Aucune parcelle analysée', { size: 22 }), { alignment: CENTRE, spacing: { after: 300 } }));
+    enfants.push(P(T('Relevé des autorisations d’urbanisme', { size: 46, bold: true, color: NUIT }), { alignment: CENTRE, spacing: { before: 600 } }));
+    enfants.push(P(T('et du bâti réel', { size: 46, bold: true, color: NUIT }), { alignment: CENTRE, spacing: { after: 260 } }));
+    btn.textContent = 'Génération… page de garde';
+    const ADR = await adressesGarde();
+    if (ADR.adresses.length)
+      enfants.push(P(T(ADR.adresses.slice(0, 4).join(' · ') + (ADR.adresses.length > 4 ? ' · …' : '') + (ADR.approx ? ' *' : ''), { size: 25, bold: true, color: NUIT }), { alignment: CENTRE, spacing: { after: 200 } }));
+    {
+      const LG = SYN.lignes, MAXG = 8, FIL = { style: D.BorderStyle.SINGLE, size: 4, color: 'DADFE4' };
+      const LARG = [2990, 1040, 780, 1690];
+      const celG = (tx, tete, col) => new D.TableCell({ width: { size: LARG[col], type: D.WidthType.DXA }, shading: tete ? { fill: NUIT } : undefined, margins: { top: 50, bottom: 50, left: 110, right: 110 },
+        children: [ P(T(tx, { size: 18, bold: !!tete, color: tete ? 'FFFFFF' : NOIR })) ] });
+      enfants.push(new D.Table({ alignment: CENTRE, width: { size: 6500, type: D.WidthType.DXA }, columnWidths: [2990, 1040, 780, 1690], layout: D.TableLayoutType.FIXED,
+        borders: { top: FIL, bottom: FIL, left: FIL, right: FIL, insideHorizontal: FIL, insideVertical: FIL },
+        rows: [ new D.TableRow({ tableHeader: true, children: ['Commune', 'Section', 'N°', 'Contenance'].map((x, c) => celG(x, true, c)) }) ].concat(
+          LG.slice(0, MAXG).map(l => new D.TableRow({ children: [ celG(l.commune, false, 0), celG(l.section, false, 1), celG(l.numero, false, 2), celG(l.contenance !== null ? fnum(l.contenance) + ' m²' : '—', false, 3) ] }))) }));
+      if (LG.length > MAXG) enfants.push(P(T('… et ' + (LG.length - MAXG) + ' autre' + (LG.length - MAXG > 1 ? 's' : '') + ' parcelle' + (LG.length - MAXG > 1 ? 's' : '') + ' : liste complète dans « Parcelles analysées ».', { size: 15, italics: true, color: GRIS }), { alignment: CENTRE, spacing: { before: 60 } }));
+      if (ADR.approx) enfants.push(P(T('* adresse la plus proche du centre de la parcelle selon la Base Adresse Nationale.', { size: 14, italics: true, color: GRIS }), { alignment: CENTRE, spacing: { before: 60 } }));
+    }
     try {
       if (SYN.geos.length) {
-        btn.textContent = 'Génération… page de garde';
-        const imgG = await carteExportImage(SYN.geos, FONDS_EXPORT[1], []);
+        const imgG = await carteExportImage(SYN.geos, FONDS_EXPORT[1], [], SYN.etiquettes);
         if (imgG) {
           const binG = atob(imgG.data.split(',')[1]), octG = new Uint8Array(binG.length);
           for (let k = 0; k < binG.length; k++) octG[k] = binG.charCodeAt(k);
-          enfants.push(new D.Paragraph({ alignment: CENTRE,
-            children: [ new D.ImageRun({ type: 'png', data: octG.buffer, transformation: { width: 420, height: Math.round(420 * imgG.h / imgG.w) } }) ] }));
-          enfants.push(P(T('Photo aérienne actuelle (IGN) — parcelles analysées en carmin', { size: 15, italics: true, color: GRIS }), { alignment: CENTRE, spacing: { before: 60, after: 400 } }));
+          const lgG = SYN.lignes.length > 4 ? 330 : 400;
+          // image et référence IGN dans un tableau sans bordure d'une seule colonne : la référence reste collée sous le plan, à droite
+          const SANS = { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+          enfants.push(P(T('', { size: 8 }), { spacing: { after: 160 } }));
+          enfants.push(new D.Table({ alignment: CENTRE, width: { size: lgG * 15, type: D.WidthType.DXA },
+            borders: { top: SANS, bottom: SANS, left: SANS, right: SANS, insideHorizontal: SANS, insideVertical: SANS },
+            rows: [ new D.TableRow({ children: [ new D.TableCell({ margins: { top: 0, bottom: 0, left: 0, right: 0 }, children: [
+              new D.Paragraph({ alignment: CENTRE, children: [ new D.ImageRun({ type: 'png', data: octG.buffer, transformation: { width: lgG, height: Math.round(lgG * imgG.h / imgG.w) } }) ] }),
+              P(T('Photo aérienne : IGN — Géoplateforme', { size: 13, color: GRIS }), { alignment: D.AlignmentType.RIGHT, spacing: { before: 30 } }) ] }) ] }) ] }));
         }
       }
     } catch (e) { /* pas de vue aérienne : la garde reste sans image */ }
-    enfants.push(P(T('Fiche établie le ' + SYN.dateLongue, { size: 21, color: NUIT }), { alignment: CENTRE, spacing: { before: 200 } }));
-    enfants.push(P(T('Document de travail interne — ne fait pas foi de la régularité des constructions', { size: 16, color: GRIS }), { alignment: CENTRE }));
+    enfants.push(P(T('Fiche établie le ' + SYN.dateLongue, { size: 21, color: NUIT }), { alignment: CENTRE, spacing: { before: 360 } }));
+    enfants.push(P(T('Document de travail interne — ne fait pas foi de la régularité des constructions', { size: 16, italics: true, color: GRIS }), { alignment: CENTRE }));
 
     // ------- sommaire (chaque ligne mène à sa partie) puis executive summary -------
     const lienW = (texte, id, retrait) => new D.Paragraph({ spacing: { after: retrait ? 40 : 90 }, indent: retrait ? { left: 360 } : undefined,
       children: [ new D.InternalHyperlink({ anchor: id, children: [ new D.TextRun({ text: texte, font: 'Segoe UI', size: retrait ? 19 : 21, bold: !retrait, color: retrait ? NOIR : NUIT }) ] }) ] });
     enfants.push(titreW('Sommaire', 'som', 0, true));
     enfants.push(lienW('Executive summary', 'exec'));
+    enfants.push(lienW('Executive summary — English version', 'execen'));
     enfants.push(lienW('Parcelles analysées', 'parcelles'));
     enfants.push(lienW('Points d’attention et alertes', 'points'));
     enfants.push(lienW('Rappel des délais applicables', 'delais'));
@@ -2564,22 +2814,41 @@ $('expWord').onclick = async () => {
     }
     enfants.push(P(T('Un clic sur un titre (Ctrl + clic dans Word) mène à la partie correspondante.', { size: 15, italics: true, color: GRIS }), { spacing: { before: 120 } }));
     enfants.push(titreW('Executive summary', 'exec', 420));
-    const COUL_W = { carmin: CARMIN, orange: ORANGE, canard: CANARD };
-    enfants.push(P([ T('Périmètre : ', { bold: true, size: 19 }), T(SYN.perimetre, { size: 19 }) ], { spacing: { after: 160 } }));
-    enfants.push(P([ T('■ ', { size: 22, color: COUL_W[SYN.verdict.niv] }), T(SYN.verdict.titre, { size: 24, bold: true, color: COUL_W[SYN.verdict.niv] }) ], { spacing: { after: 40 }, keepNext: true }));
-    enfants.push(P(T(SYN.verdict.texte, { size: 19 }), { spacing: { after: 200 } }));
-    if (SYN.top.length) {
-      enfants.push(P(T(SYN.pts.length > 3 ? 'Les trois points les plus lourds' : 'Les points relevés', { size: 21, bold: true, color: NUIT }), { spacing: { after: 80 }, keepNext: true }));
-      for (const pt of SYN.top)
-        enfants.push(P([ T('■ ', { size: 18, color: COUL_W[pt.n] || ORANGE }), T(pt.p + ' — ', { size: 18, bold: true, color: COUL_W[pt.n] || ORANGE }), T(pt.t, { size: 18 }) ], { spacing: { after: 70 } }));
-      if (SYN.autres) enfants.push(P(T((SYN.autres > 1 ? 'Les ' + SYN.autres + ' autres points figurent' : 'L’autre point figure') + ' dans la partie « Points d’attention et alertes ».', { size: 16, italics: true, color: GRIS }), { spacing: { after: 120 } }));
-    }
-    enfants.push(P(T('En chiffres', { size: 21, bold: true, color: NUIT }), { spacing: { before: 160, after: 80 }, keepNext: true }));
-    for (const c of SYN.chiffres) enfants.push(P([ T('■ ', { size: 16, color: CANARD }), T(c, { size: 18 }) ], { spacing: { after: 50 } }));
-    enfants.push(P(T('Ce qui manque encore pour conclure', { size: 21, bold: true, color: NUIT }), { spacing: { before: 160, after: 80 }, keepNext: true }));
-    if (SYN.manque.length) for (const c of SYN.manque) enfants.push(P([ T('■ ', { size: 16, color: CARMIN }), T(c, { size: 18 }) ], { spacing: { after: 50 } }));
-    else enfants.push(P(T('Toutes les sources consultées ont répondu.', { size: 18 })));
-    enfants.push(P(T('Les pièces à obtenir (déclarations d’achèvement, relevé des autorisations en mairie) sont listées dans les points d’attention.', { size: 16, italics: true, color: GRIS }), { spacing: { before: 80 } }));
+    const COUL_W = { carmin: CARMIN, orange: ORANGE, canard: CANARD, vert: '2E7D57', gris: GRIS };
+    const synW = S => {
+      const L = S.lib, rubW = t => P(T(t, { size: 21, bold: true, color: NUIT }), { spacing: { before: 160, after: 80 }, keepNext: true });
+      enfants.push(P([ T(L.perimetre + (S.en ? ': ' : ' : '), { bold: true, size: 19 }), T(S.perimetre, { size: 19 }) ], { spacing: { after: 160 } }));
+      // verdict d'ensemble : dans un encadré teinté, pour ne pas le confondre avec la liste des points qui suit (JFD, 29/12)
+      { const cV = COUL_W[S.verdict.niv] || GRIS, fondV = { carmin: 'FAECF0', orange: 'FDF3E6', canard: 'E8F3F4', vert: 'E8F4ED', gris: 'EEF1F4' }[S.verdict.niv] || 'EEF1F4';
+        const cadreV = { left: { style: D.BorderStyle.SINGLE, size: 24, color: cV, space: 8 } };
+        enfants.push(new D.Paragraph({ shading: { fill: fondV }, border: cadreV, spacing: { before: 80, after: 0 }, keepNext: true,
+          children: [ T(S.verdict.titre, { size: 25, bold: true, color: cV }) ] }));
+        enfants.push(new D.Paragraph({ shading: { fill: fondV }, border: cadreV, spacing: { after: 220 }, children: [ T(S.verdict.texte, { size: 19 }) ] })); }
+      if (S.top.length) {
+        enfants.push(P(T(S.lourds.length > 3 ? L.top3 : L.tous, { size: 21, bold: true, color: NUIT }), { spacing: { after: 80 }, keepNext: true }));
+        for (const pt of S.top)
+          enfants.push(P([ T('■ ', { size: 13, color: COUL_W[pt.n] || ORANGE }), T(pt.p + ' — ', { size: 18, bold: true }), T(S.en ? pointEn(pt) : pt.t, { size: 18 }) ], { spacing: { after: 70 } }));
+        if (S.autres) enfants.push(P(T(L.autres(S.autres), { size: 16, italics: true, color: GRIS }), { spacing: { after: 120 } }));
+      }
+      if (S.actions.length) {
+        enfants.push(rubW(L.actions));
+        S.actions.forEach((t, i) => enfants.push(P(T((i + 1) + '. ' + t, { size: 18 }), { spacing: { after: 50 } })));
+      }
+      if (S.regime.length) {
+        enfants.push(rubW(L.regime));
+        for (const c of S.regime) enfants.push(P([ T('■ ', { size: 16, color: NUIT }), T(c, { size: 18 }) ], { spacing: { after: 50 } }));
+      }
+      enfants.push(rubW(L.chiffres));
+      for (const c of S.chiffres) enfants.push(P([ T('■ ', { size: 16, color: CANARD }), T(c, { size: 18 }) ], { spacing: { after: 50 } }));
+      enfants.push(rubW(L.manque));
+      if (S.manque.length) for (const c of S.manque) enfants.push(P([ T('■ ', { size: 16, color: CARMIN }), T(c, { size: 18 }) ], { spacing: { after: 50 } }));
+      else enfants.push(P(T(L.toutRepondu, { size: 18 })));
+      if (L.note) enfants.push(P(T(L.note, { size: 16, italics: true, color: GRIS }), { spacing: { before: 80 } }));
+    };
+    synW(SYN);
+    // version anglaise de la synthèse, sur sa propre page
+    enfants.push(titreW('Executive summary — English version', 'execen', 0, true));
+    synW(matiereSynthese('en'));
 
     // ------- récapitulatif des parcelles, sur une nouvelle page -------
     enfants.push(titreW('Parcelles analysées', 'parcelles', 0, true));
@@ -2680,8 +2949,8 @@ $('expWord').onclick = async () => {
       }
       droite.push(bandeauW('3 · AUTORISATIONS D’URBANISME — ' + (m.ag.paris ? 'SITADEL ET VILLE DE PARIS' : 'SITADEL (DEPUIS 2013)')));
       for (const l of m.lignesA1) {
-        if (l.niv === 'titre')          droite.push(P(T(l.t, { bold: true, color: NUIT }), { spacing: { before: 100 } }));
-        else if (l.niv === 'paire')     droite.push(P([ T(l.label + '  ', { size: 17, color: GRIS }), T(String(l.val), { size: 17, color: NOIR }) ]));
+        if (l.niv === 'titre')          droite.push(P(T(l.t, { bold: true, italics: !!l.ital, color: NUIT }), { spacing: { before: 100 } }));
+        else if (l.niv === 'paire')     droite.push(P([ T(l.label + '  ', { size: 17, italics: !!l.ital, color: GRIS }), T(String(l.val), { size: 17, italics: !!l.ital, color: NOIR }) ]));
         else if (l.niv === 'vigilance') droite.push(P(T(l.t, { size: 18, bold: true, color: ORANGE }), { spacing: { before: 60 } }));
         else if (l.niv === 'erreur')    droite.push(P(T(l.t, { bold: true, color: CARMIN })));
         else                            droite.push(P(T(l.t, { size: 17, italics: true, color: GRIS })));
