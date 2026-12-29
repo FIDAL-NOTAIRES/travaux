@@ -197,6 +197,8 @@
   button.principal,button.secondaire,.exportsbar button{border-radius:10px}
   .autor .l1 .datet{font-weight:700;color:var(--nuit);font-variant-numeric:tabular-nums;margin-right:2px}
   .autor .l1 .datet small{font-weight:500;color:var(--grisbleu);font-size:11px}
+  .exportsbar .ben{background:var(--grisbleu,#657D96)}
+  .exportsbar .ben:hover{background:#4f6680}
   .exportsbar .bmail{background:#fff;color:var(--nuit);border:1.5px solid var(--nuit)}
   .exportsbar .bmail:hover{background:#eef2f6}
   #voile-courriel{position:fixed;inset:0;background:rgba(15,34,56,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:18px}
@@ -297,6 +299,8 @@
     <div class="exp-titre">Générer les fiches de l’analyse</div>
     <button class="bword" id="expWord">Fiche Word</button>
     <button class="bpdf" id="expPdf">Fiche PDF</button>
+    <button class="ben" id="expPdfEn" title="The same sheet, in English (PDF)">English PDF</button>
+    <button class="ben" id="expWordEn" title="The same sheet, in English (Word)">English Word</button>
     <button class="bmail" id="mailMairie" title="Prépare la demande de pièces à la mairie, avec les références des dossiers">Courriel à la mairie</button>
     <button class="bmail" id="mailClient" title="Prépare la demande de pièces au client, avec les références des dossiers">Courriel au client</button>
     <button class="secondaire" id="expCalib" title="Copie les mesures au format tableur, pour le journal de calibrage du seuil">Journal calibrage</button>
@@ -1940,7 +1944,178 @@ async function captureTroisFonds(geos){
 }
 
 // Texte sûr pour jsPDF (polices WinAnsi) : signes et espaces typographiques remplacés
-const pdfTxt = s => String(s)
+
+/* ===== 29/12/2026 (JFD : « il faut une version française et une version anglaise », périmètre A = document entier) =====
+   Les exports anglais sont les MÊMES documents que les français : même matière, même mise en page. Seuls les libellés et les
+   phrases de l'outil sont traduits, à la sortie, par EN(). Les données des sources restent telles quelles (descriptions des
+   travaux, adresses, décisions de la Ville, noms de zones et de servitudes). Toute phrase ajoutée à la fiche française
+   doit recevoir sa règle ici, sinon elle sortira en français dans la version anglaise. Le texte français prévaut. */
+let LANGUE_EXPORT = 'fr';
+const EN_MOIS = { janvier:'January', 'février':'February', mars:'March', avril:'April', mai:'May', juin:'June', juillet:'July', 'août':'August', septembre:'September', octobre:'October', novembre:'November', 'décembre':'December' };
+const EN_EXACT = {
+  "Relevé des autorisations d'urbanisme": "Record of planning authorisations", "et du bâti réel": "and of the actual buildings",
+  "Commune": "Municipality", "N°": "No.", "Contenance": "Area", "Lieu-dit": "Locality", "Unité": "Unit",
+  "Sommaire": "Contents", "Parcelles analysées": "Plots analysed", "Points d'attention et alertes": "Points of attention and alerts",
+  "Rappel des délais applicables": "Applicable time limits", "Fiches par parcelle": "Plot sheets",
+  "Document opposable": "Applicable document", "Servitudes (SUP)": "Public-utility easements (SUP)",
+  "Parcelles de l'unité couvertes": "Plots of the unit covered", "Surface habitation créée": "Residential floor area created",
+  "Surface locaux créée": "Non-residential floor area created", "Ouverture de chantier": "Start of works", "Décision de la Ville": "City decision",
+  "Travaux": "Works", "Annexes / travaux": "Outbuildings / works", "Parcelles de l'autorisation": "Plots of the authorisation", "Demandeur": "Applicant",
+  "Plan IGN / cadastre": "IGN map / cadastre", "Photo aérienne actuelle": "Current aerial photograph", "Photo aérienne 1950-1965": "Aerial photograph 1950-1965",
+  "non suivie par le fichier de la Ville de Paris": "not tracked by the City of Paris register", "non renseignée dans Sitadel": "not recorded in Sitadel"
+};
+const EN_REGLES = [
+  // ----- garde, sommaire, pieds de page -----
+  [/Fiche établie le (\d+)(?:er)? (\S+) (\d{4})/, (m, j, mo, a) => 'Prepared on ' + j + ' ' + (EN_MOIS[mo] || mo) + ' ' + a],
+  ["Document de travail interne — ne fait pas foi de la régularité des constructions", "Internal working document — not evidence that the buildings are lawful"],
+  ["Photo aérienne : IGN — Géoplateforme", "Aerial photograph: IGN — Géoplateforme"],
+  [/… et (\d+) autres? parcelles? : liste complète dans « Parcelles analysées »\./, '… and $1 more plot(s): full list in "Plots analysed".'],
+  ["* adresse la plus proche du centre de la parcelle selon la Base Adresse Nationale.", "* address closest to the centre of the plot according to the national address database (BAN)."],
+  ["* lieu-dit approché par l'adresse la plus proche (BAN).", "* locality approximated from the closest address (BAN)."],
+  [/… et (\d+) autres fiches, à la suite/, '… and $1 more sheets, following'],
+  ["Un clic sur un titre (Ctrl + clic dans Word) mène à la partie correspondante.", "Click a heading (Ctrl + click in Word) to go to the corresponding section."],
+  ["Aucun point d'attention relevé sur les parcelles analysées.", "No point of attention noted on the plots analysed."],
+  [" — fiche du ", " — sheet of "],
+  [" — document de travail interne, ne fait pas foi de la régularité des constructions", " — internal working document, not evidence that the buildings are lawful"],
+  [" — document de travail interne — page ", " — internal working document — page "],
+  // ----- bandeaux des fiches par parcelle -----
+  ["1 · DONNÉES CLÉS", "1 · KEY DATA"],
+  ["2 · RÉGIME D'URBANISME — GÉOPORTAIL DE L'URBANISME", "2 · PLANNING RULES — GÉOPORTAIL DE L'URBANISME"],
+  ["3 · AUTORISATIONS D'URBANISME — ", "3 · PLANNING AUTHORISATIONS — "],
+  ["SITADEL ET VILLE DE PARIS", "SITADEL AND CITY OF PARIS"], ["SITADEL (DEPUIS 2013)", "SITADEL (SINCE 2013)"],
+  ["4 · BÂTI RÉEL CONTRE BÂTI DÉCLARÉ — CADASTRE VS BD TOPO", "4 · ACTUAL VS DECLARED BUILDINGS — CADASTRE VS BD TOPO"],
+  // ----- données clés -----
+  [/contenance graphique de l'unité \((\d+) parcelles\)/, 'graphic area of the unit ($1 plots)'],
+  ["contenance graphique de la parcelle", "graphic area of the plot"],
+  [/emprise bâtie au plan cadastral \((\d+) bât\.\)/, 'built footprint on the cadastral plan ($1 bldg.)'],
+  [/emprise bâtie BD TOPO — photogrammétrie \((\d+) bât\.\)/, 'built footprint in BD TOPO — aerial survey ($1 bldg.)'],
+  ["écart (B - A) / A — seuil provisoire 5 %", "gap (B - A) / A — provisional 5 % threshold"],
+  // ----- délais (textes vérifiés sur Légifrance le 20/08/2026 ; traduction de courtoisie) -----
+  ["Action pénale (art. L. 480-4 C. urb.) : le délit d'exécution de travaux sans autorisation ou en méconnaissance des prescriptions d'une autorisation se prescrit par 6 ans à compter de l'achèvement des travaux (art. 8 C. proc. pén.).",
+   "Criminal proceedings (art. L. 480-4 of the Planning Code): the offence of carrying out works without authorisation, or in breach of the conditions of an authorisation, becomes time-barred 6 years after completion of the works (art. 8 of the Code of Criminal Procedure)."],
+  ["Prescription administrative (art. L. 421-9 C. urb.) : construction achevée depuis plus de 10 ans — le refus d'autorisation ne peut plus être fondé sur l'irrégularité initiale, sauf exceptions, notamment : aucun permis obtenu alors qu'il était requis (5°), domaine public (4°), zones exposées d'un PPRN (6°). Les travaux excédant un permis obtenu bénéficient de la prescription, mais restent pénalement punissables dans le délai de 6 ans.",
+   "Administrative limitation (art. L. 421-9 of the Planning Code): building completed more than 10 years ago — a refusal of authorisation can no longer be based on the initial irregularity, subject to exceptions, in particular: no permit obtained although one was required (5°), public domain (4°), exposed zones of a natural-risk prevention plan (6°). Works exceeding a permit that was obtained benefit from the limitation, but remain criminally punishable within the 6-year period."],
+  ["Contestation de la conformité (art. R. 462-6 C. urb.) : 3 mois à compter de la réception de la DAACT en mairie, portés à 5 mois lorsqu'un récolement est obligatoire (art. R. 462-7).",
+   "Challenge to compliance (art. R. 462-6 of the Planning Code): 3 months from receipt of the completion statement (DAACT) by the town hall, extended to 5 months where an on-site inspection is mandatory (art. R. 462-7)."],
+  ["Déclaration fiscale (art. 1406 CGI) : 90 jours de la réalisation définitive — police distincte de l'urbanisme.",
+   "Tax return (art. 1406 of the General Tax Code): 90 days from final completion — a regime separate from planning law."],
+  // ----- réserves -----
+  ["Réserves : Sitadel ne couvre ni le pré-2013, ni les DP sans création de surface, ni les refus — une absence de ligne est une question à poser en mairie, jamais une conclusion.",
+   "Caveats: Sitadel covers neither pre-2013 files, nor prior declarations creating no floor area, nor refusals — the absence of an entry is a question to put to the town hall, never a conclusion."],
+  ["À Paris, le fichier de la Ville (depuis le milieu des années 1980, déclarations préalables et refus compris) est rattaché par l'adresse et non par la parcelle : un dossier déposé à une autre adresse du même terrain peut échapper, et il ne suit pas les déclarations d'achèvement.",
+   "In Paris, the City register (since the mid-1980s, including prior declarations and refusals) is matched by address and not by plot: a file lodged at another address of the same land may be missed, and the register does not track completion statements."],
+  ["Plan cadastral (murs) et photogrammétrie (débords compris) ne mesurent pas la même chose : écart de quelques % structurel ; seuil de 5 % provisoire, non calibré.",
+   "The cadastral plan (walls) and the aerial survey (overhangs included) do not measure the same thing: a gap of a few % is structural; the 5 % threshold is provisional and not calibrated."],
+  ["Un écart se présente « à instruire », jamais comme une irrégularité.", 'A gap is presented as "to be reviewed", never as an irregularity.'],
+  ["Certaines feuilles du plan cadastral sont décalées de plusieurs mètres par rapport à l'orthophoto (calage du PCI feuille par feuille) : un contour visuellement déporté sur la photo n'est pas une anomalie — comparer les formes, pas la superposition.",
+   "Some sheets of the cadastral plan are offset by several metres from the orthophoto (the plan is georeferenced sheet by sheet): an outline that appears shifted on the photograph is not an anomaly — compare the shapes, not the overlay."],
+  ["Le Géoportail de l'urbanisme ne contient que les documents et servitudes téléversés par les autorités compétentes : l'absence d'une servitude (notamment PPRN) n'y vaut jamais absence de servitude — le règlement et ses annexes en mairie font foi.",
+   "The Géoportail de l'urbanisme contains only the documents and easements uploaded by the competent authorities: the absence of an easement there (in particular a natural-risk prevention plan) never means that no easement exists — the regulations and their annexes held at the town hall prevail."],
+  ["Sources : SDES / data.gouv.fr, IGN Géoplateforme et Géoportail de l'urbanisme (Licence Ouverte)", "Sources: SDES / data.gouv.fr, IGN Géoplateforme and Géoportail de l'urbanisme (Licence Ouverte)"],
+  [" ; Ville de Paris (licence ODbL).", "; City of Paris (ODbL licence)."],
+  // ----- régime d'urbanisme -----
+  ["Régime d'urbanisme indisponible (GPU) — à retraiter : ", "Planning rules unavailable (GPU) — to be run again: "],
+  ["Commune au règlement national d'urbanisme (RNU) — pas de document local opposable.", "Municipality under the national planning rules (RNU) — no enforceable local planning document."],
+  [" (plusieurs documents : parcelle en limite de partition, à vérifier)", " (several documents: plot on a partition boundary, to be checked)"],
+  ["Aucun zonage téléversé au GPU pour cette parcelle — règlement à vérifier en mairie.", "No zoning uploaded to the GPU for this plot — regulations to be checked with the town hall."],
+  [/ · \+(\d+) autres/, ' · +$1 more'],
+  ["Servitude PM1 (plan de prévention des risques) : si la construction est en zone du 1° du II de l'art. L. 562-1 C. env., l'exception du 6° de l'art. L. 421-9 C. urb. écarte la prescription administrative décennale — zonage réglementaire du plan à vérifier (mairie ou Géorisques).",
+   "PM1 easement (risk prevention plan): if the building is in a zone under 1° of II of art. L. 562-1 of the Environment Code, the exception in 6° of art. L. 421-9 of the Planning Code excludes the ten-year administrative limitation — regulatory zoning of the plan to be checked (town hall or Géorisques)."],
+  ["Aucune donnée d'urbanisme téléversée au GPU pour cette parcelle.", "No planning data uploaded to the GPU for this plot."],
+  // ----- bâti réel contre bâti déclaré -----
+  ["Pas de bâti significatif détecté.", "No significant building detected."],
+  ["Emprise bâtie visible en photogrammétrie sans bâti significatif au plan cadastral — à instruire au regard des autorisations d'urbanisme et de la déclaration au service du cadastre.",
+   "Built footprint visible on the aerial survey with no significant building on the cadastral plan — to be reviewed in the light of the planning authorisations and of the declaration to the land registry."],
+  [/Emprise photogrammétrique supérieure de ([\d.,]+) % à celle du plan cadastral \(seuil provisoire 5 %, non calibré\) — à instruire\./, 'Aerial-survey footprint $1 % larger than that of the cadastral plan (provisional 5 % threshold, not calibrated) — to be reviewed.'],
+  ["Écart dans la tolérance — rien à signaler à ce stade.", "Gap within tolerance — nothing to report at this stage."],
+  ["Emprises indisponibles — à retraiter", "Footprints unavailable — to be run again"],
+  ["Croisement A1 × A3 : écart au-delà du seuil ET aucune autorisation Sitadel depuis 2013 — si le bâti excédentaire est récent et exigeait un permis, l'exclusion du 5° de l'art. L. 421-9 peut faire obstacle à la régularisation. Vérification en mairie indispensable.",
+   "Cross-check A1 × A3: gap above the threshold AND no Sitadel authorisation since 2013 — if the additional building is recent and required a permit, the exclusion in 5° of art. L. 421-9 may prevent regularisation. Verification with the town hall is essential."],
+  [/Croisement A1 × A3 : une autorisation récente figure dans Sitadel \((.+?)\) — l'écart peut relever du décalage de millésime\. À rapprocher des surfaces autorisées\./,
+   'Cross-check A1 × A3: a recent authorisation appears in Sitadel ($1) — the gap may be due to a difference in data vintage. To be compared with the authorised floor areas.'],
+  [/Croisement A2 × A3 : l'écart d'emprise se situe en (.+?) — constructibilité restreinte, régularisation éventuelle à apprécier au regard du règlement de la zone\. À instruire en priorité\./,
+   'Cross-check A2 × A3: the footprint gap lies in $1 — restricted building rights, any regularisation to be assessed against the zone regulations. To be reviewed as a priority.'],
+  [/Croisement A2 × A3 : l'écart d'emprise se situe dans l'assiette d'une servitude PM1 \(plan de prévention des risques\) — si le bâti excédentaire est en zone du 1° du II de L\. 562-1 C\. env\., l'exception 6° de L\. 421-9 C\. urb\. écarte la prescription administrative\. Zonage réglementaire du plan à vérifier en priorité\./,
+   'Cross-check A2 × A3: the footprint gap lies within the area of a PM1 easement (risk prevention plan) — if the additional building is in a zone under 1° of II of art. L. 562-1 of the Environment Code, exception 6° of art. L. 421-9 of the Planning Code excludes the administrative limitation. Regulatory zoning of the plan to be checked as a priority.'],
+  ["Bâtiments BD TOPO sur la parcelle :", "BD TOPO buildings on the plot:"], ["Bâtiments BD TOPO sur l'unité :", "BD TOPO buildings on the unit:"],
+  ["Date d'apparition BD TOPO : indice de datation, pas preuve.", "BD TOPO first-recorded date: an indication of age, not proof."],
+  [/^n° (\d+) — /, 'No. $1 — '], [" · apparu ", " · first recorded "],
+  // ----- autorisations -----
+  [" Les dossiers listés viennent du seul fichier de la Ville de Paris.", " The files listed come from the City of Paris register only."],
+  ["Sitadel indisponible — à retraiter : ", "Sitadel unavailable — to be run again: "],
+  [/Sitadel indisponible \((.+?)\) — à retraiter\./, 'Sitadel unavailable ($1) — to be run again.'],
+  [/Réponse Sitadel incomplète \((.+?)\) — à retraiter\./, 'Incomplete Sitadel response ($1) — to be run again.'],
+  ["Paris : Sitadel et fichier des autorisations de la Ville de Paris croisés (Ville rattachée par l'adresse", "Paris: Sitadel and the City of Paris register of authorisations cross-checked (City files matched by address"],
+  [" — aucune adresse trouvée sur la parcelle)", " — no address found on the plot)"],
+  ["Source : Ville de Paris, licence ODbL.", "Source: City of Paris, ODbL licence."],
+  ["Ville de Paris non interrogée — à retraiter : ", "City of Paris register not consulted — to be run again: "],
+  ["Aucune autorisation trouvée, ni dans Sitadel ni dans le fichier de la Ville de Paris.", "No authorisation found, either in Sitadel or in the City of Paris register."],
+  ["Le fichier de la Ville est rattaché par l'adresse. Pièce à obtenir : relevé des autorisations auprès de la Direction de l'urbanisme.", "The City register is matched by address. Document to obtain: list of authorisations from the City planning department (Direction de l'urbanisme)."],
+  ["Aucune autorisation trouvée dans Sitadel.", "No authorisation found in Sitadel."],
+  ["Cela signifie seulement : pas de PC, PA, PD ni de DP créant un logement ou de la surface, accordé depuis 2013. Les DP mineures, le pré-2013 et les refus sont hors du champ de la source. Pièce à obtenir : relevé des autorisations en mairie.",
+   "This only means: no building, development or demolition permit (PC, PA, PD), and no prior declaration (DP) creating a dwelling or floor area, granted since 2013. Minor declarations, pre-2013 files and refusals are outside the scope of the source. Document to obtain: list of authorisations from the town hall."],
+  [" (année de dépôt) — ", " (year filed) — "], [" (dépôt) — ", " (filed) — "], [/^date inconnue — /, 'date unknown — '],
+  [/ — Autorisé$/, ' — Granted'], [/ — Refusé$/, ' — Refused'], [/ — Décision non renseignée$/, ' — No recorded decision'],
+  [/ — Annulé$/, ' — Cancelled'], [/ — Commencé$/, ' — Works started'], [/ — Terminé$/, ' — Completed'],
+  [/DAACT datée du (\S+) dans Sitadel — postérieure à la date du jour : date incohérente \(erreur de saisie probable\), à vérifier en mairie\. Délai de contestation non calculé\./,
+   'Completion statement (DAACT) dated $1 in Sitadel — later than today: inconsistent date (probable input error), to be checked with the town hall. Challenge period not calculated.'],
+  [/Délai de contestation de la conformité \(R\. 462-6\) expiré : 3 mois échus le (\S+) \(5 mois, si récolement obligatoire, échus le (\S+?)\)\./,
+   'Period for challenging compliance (R. 462-6) expired: 3 months ended on $1 (5 months, where an on-site inspection is mandatory, ended on $2).'],
+  [/Délai de contestation de la conformité \(R\. 462-6\) : 3 mois échus le (\S+) — mais si un récolement était obligatoire, le délai de 5 mois court jusqu'au (\d\d\/\d\d\/\d{4})\./,
+   'Period for challenging compliance (R. 462-6): 3 months ended on $1 — but if an on-site inspection was mandatory, the 5-month period runs until $2.'],
+  [/Délai de contestation de la conformité \(R\. 462-6\) EN COURS : 3 mois jusqu'au (\S+), 5 mois jusqu'au (\S+) si récolement obligatoire\./,
+   'Period for challenging compliance (R. 462-6) RUNNING: 3 months until $1, 5 months until $2 where an on-site inspection is mandatory.'],
+  [" Calcul sur la date DAACT de Sitadel — la réception en mairie fait foi ; l'absence de contestation ne vaut pas certificat de conformité.",
+   " Calculated from the DAACT date in Sitadel — the date of receipt by the town hall prevails; the absence of a challenge does not amount to a certificate of compliance."],
+  ["Pour information : DAACT non retrouvée.", "For information: completion statement (DAACT) not found."],
+  [/, soit plus de (\d+) ans : pièce non réclamée en priorité\./, ', i.e. more than $1 years ago: document not requested as a priority.'],
+  ["Vigilance : DAACT non retrouvée — pièce à obtenir.", "Caution: completion statement (DAACT) not found — document to obtain."],
+  [" Rappel : les délais courent de l'achèvement des travaux (prescriptions) et de la réception de la DAACT en mairie (contestation, R. 462-6 C. urb.) — non de la délivrance de l'autorisation.",
+   " Reminder: time limits run from completion of the works (limitation periods) and from receipt of the DAACT by the town hall (challenge, art. R. 462-6 of the Planning Code) — not from the grant of the authorisation."],
+  [" Autorisation délivrée ", " Authorisation granted "], [", chantier ouvert ", ", works started "],
+  // ----- points d'attention -----
+  [/Emprises indisponibles \((.+?)\) — comparaison du bâti non faite\./, 'Footprints unavailable ($1) — building comparison not carried out.'],
+  [/ Zone (.+?) \(agricole\/naturelle, constructibilité restreinte\)\./, ' Zone $1 (agricultural/natural, restricted building rights).'],
+  [" Assiette PPR (PM1) — exception 6° de L. 421-9 possible.", " Within a risk prevention plan area (PM1) — exception 6° of L. 421-9 possible."],
+  [/Bâti visible en photogrammétrie \((.+?) m²\) sans bâti significatif au plan cadastral — à instruire\./, 'Building visible on the aerial survey ($1 m²) with no significant building on the cadastral plan — to be reviewed.'],
+  [/Écart d'emprise de \+([\d.,]+) % sans aucune autorisation Sitadel — vérification en mairie indispensable\./, 'Footprint gap of +$1 % with no Sitadel authorisation — verification with the town hall is essential.'],
+  [/Écart d'emprise de \+([\d.,]+) % \(seuil provisoire 5 %\) — à instruire\./, 'Footprint gap of +$1 % (provisional 5 % threshold) — to be reviewed.'],
+  ["Bâti présent, aucune autorisation dans Sitadel (pré-2013 et DP mineures hors champ) — relevé des autorisations en mairie à obtenir.",
+   "Building present, no authorisation in Sitadel (pre-2013 files and minor declarations are outside its scope) — list of authorisations to be obtained from the town hall."],
+  [/Servitude PM1 \(plan de prévention des risques\) sur (l'unité|la parcelle) — si la construction est en zone du 1° du II de L\. 562-1 C\. env\., l'exception 6° de L\. 421-9 écarte la prescription administrative\. Zonage réglementaire du plan à vérifier\./,
+   (m, q) => 'PM1 easement (risk prevention plan) on the ' + (q === 'la parcelle' ? 'plot' : 'unit') + ' — if the building is in a zone under 1° of II of art. L. 562-1 of the Environment Code, exception 6° of art. L. 421-9 excludes the administrative limitation. Regulatory zoning of the plan to be checked.'],
+  ["Plusieurs documents d'urbanisme retournés par le GPU (limite de partition) — document opposable à confirmer.", "Several planning documents returned by the GPU (partition boundary) — applicable document to be confirmed."],
+  [/Demande (.+?) refusée par la Ville de Paris(?: le (\S+))? ; vérifier auprès du vendeur que les travaux refusés n'ont pas été réalisés\./,
+   (m, r, d) => 'Application ' + r + ' refused by the City of Paris' + (d ? ' on ' + d : '') + '; check with the seller that the refused works were not carried out.'],
+  [/Demande (.+?) déposée auprès de la Ville de Paris(?: le (\S+?))?, sans décision connue ; interroger le vendeur sur son état \(instruction en cours, accord, refus ou retrait\)\./,
+   (m, r, d) => 'Application ' + r + ' filed with the City of Paris' + (d ? ' on ' + d : '') + ', no known decision; ask the seller about its status (under review, granted, refused or withdrawn).'],
+  [/DAACT de (.+?) datée du (\S+) dans Sitadel — postérieure à la date du jour : date incohérente, à vérifier en mairie\./,
+   'Completion statement (DAACT) for $1 dated $2 in Sitadel — later than today: inconsistent date, to be checked with the town hall.'],
+  [/Délai de contestation de la conformité \(R\. 462-6\) possiblement en cours pour (.+?) — 3 mois échus le (\S+), mais 5 mois jusqu'au (\S+) si récolement obligatoire/,
+   'Period for challenging compliance (R. 462-6) possibly still running for $1 — 3 months ended on $2, but 5 months until $3 where an on-site inspection is mandatory'],
+  [/Délai de contestation de la conformité \(R\. 462-6\) possiblement en cours pour (.+?) — 3 mois jusqu'au (\S+), 5 mois jusqu'au (\S+) si récolement obligatoire/,
+   'Period for challenging compliance (R. 462-6) possibly still running for $1 — 3 months until $2, 5 months until $3 where an on-site inspection is mandatory'],
+  [" (calcul sur la date Sitadel ; la réception en mairie fait foi).", " (calculated from the Sitadel date; the date of receipt by the town hall prevails)."],
+  ["DAACT non retrouvée pour ", "Completion statement (DAACT) not found for "], [" (autorisation ", " (authorisation "], [" — pièce à obtenir.", " — document to obtain."],
+  // ----- ancienneté, états, mots restants -----
+  ["il y a moins d'un an", "less than a year ago"],
+  [/il y a (\d+) ans?/g, (m, n) => n + ' year' + (n === '1' ? '' : 's') + ' ago'],
+  [/Unité (\d+)/g, 'Unit $1'],
+  ["Sitadel + Ville de Paris", "Sitadel + City of Paris"], [/Ville de Paris/g, 'City of Paris']
+];
+function EN(texte){
+  if (texte === null || texte === undefined) return texte;
+  let t = String(texte).replace(/’/g, "'");
+  const cle = t.trim();
+  if (Object.prototype.hasOwnProperty.call(EN_EXACT, cle)) return EN_EXACT[cle];
+  for (const r of EN_REGLES) {
+    if (typeof r[0] === 'string') { if (t.indexOf(r[0]) !== -1) t = t.split(r[0]).join(r[1]); }
+    else t = t.replace(r[0], r[1]);
+  }
+  // ponctuation anglaise : pas d'espace avant « : » et « ; », guillemets droits
+  return t.replace(/« ?/g, '"').replace(/ ?»/g, '"').replace(/([^\s×·—/+-]) ([:;])(?=\s|$)/g, '$1$2');
+}
+const pdfTxt = s => String(LANGUE_EXPORT === 'en' ? EN(s) : s)
   .replace(/−/g, '-').replace(/’/g, "'")
   .replace(/[    ]/g, ' ')
   .replace(/→/g, '->');
@@ -2299,8 +2474,8 @@ function matiereSynthese(lang){
   const lib = en ? {
     perimetre: 'Scope', top3: 'Main points of attention', tous: 'Items noted', actions: 'Actions to take', regime: 'Planning rules', chiffres: 'Key figures',
     manque: 'What is still missing to conclude', toutRepondu: 'All the sources consulted responded.',
-    autres: n => (n > 1 ? 'The ' + n + ' other items are' : 'The other item is') + ' set out in the French section « Points d\'attention et alertes ».',
-    note: 'English summary provided for convenience; the French text prevails.', etabli: 'Prepared on ' + jour + ' — internal working document.'
+    autres: n => (n > 1 ? 'The ' + n + ' other items are' : 'The other item is') + ' set out in the section "Points of attention and alerts".',
+    note: 'English version provided for convenience; the French text prevails. Data from the sources (descriptions of works, addresses, decisions) are reproduced as recorded.', etabli: 'Prepared on ' + jour + ' — internal working document.'
   } : {
     perimetre: 'Périmètre', top3: 'Principaux points d\'attention', tous: 'Les points relevés', actions: 'Actions à mener', regime: 'Régime d\'urbanisme', chiffres: 'En chiffres',
     manque: 'Ce qui manque encore pour conclure', toutRepondu: 'Toutes les sources consultées ont répondu.',
@@ -2310,7 +2485,7 @@ function matiereSynthese(lang){
   return { en, lib, pts, lourds, top: lourds.slice(0, 3), autres: Math.max(0, lourds.length - 3), perimetre, verdict, chiffres, manque, regime, actions, titres,
            perimetreCourt: titres.slice(0, 3).join(' · ') + (titres.length > 3 ? ' · et ' + (titres.length - 3) + ' autre' + s2(titres.length - 3) : ''),
            geos: parcG.map(x => x.geo), etiquettes: parcG.map(x => x.texte), lignes: lignesRecap(),
-           dateLongue: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) };
+           dateLongue: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) }; // la garde anglaise traduit la date par EN()
 }
 
 /* 29/12/2026 (JFD : « l'adresse on peut la tirer des bases de données ») : adresses pour la page de garde.
@@ -2422,6 +2597,17 @@ function ouvrirCourriel(dest){
   v.querySelector('#mail-fermer').onclick = fermer;
   v.addEventListener('click', e => { if (e.target === v) fermer(); });
 }
+/* version anglaise : le même export, relancé avec LANGUE_EXPORT = 'en' */
+async function exporterEnAnglais(idFr, idEn){
+  const b = $(idEn), lib = b.textContent;
+  if (LANGUE_EXPORT === 'en') return;
+  b.disabled = true; b.textContent = 'Generating…';
+  LANGUE_EXPORT = 'en';
+  try { await $(idFr).onclick(); }
+  finally { LANGUE_EXPORT = 'fr'; b.disabled = false; b.textContent = lib; }
+}
+$('expPdfEn').onclick = () => exporterEnAnglais('expPdf', 'expPdfEn');
+$('expWordEn').onclick = () => exporterEnAnglais('expWord', 'expWordEn');
 $('mailMairie').onclick = () => ouvrirCourriel('mairie');
 $('mailClient').onclick = () => ouvrirCourriel('client');
 
@@ -2432,6 +2618,11 @@ $('expPdf').onclick = async () => {
   try {
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF('p', 'mm', 'a4');
+    if (LANGUE_EXPORT === 'en') { // version anglaise : les textes écrits sans pdfTxt sont traduits ici (EN ne change pas un texte déjà anglais)
+      const texte0 = pdf.text.bind(pdf), coupe0 = pdf.splitTextToSize.bind(pdf);
+      pdf.text = (t, ...reste) => texte0(typeof t === 'string' ? pdfTxt(t) : t, ...reste);
+      pdf.splitTextToSize = (t, ...reste) => coupe0(typeof t === 'string' ? EN(t) : t, ...reste);
+    }
     // Source Serif 4 pour les titres et chiffres clés (charte : serif en titres) ; repli helvetica
     let SERIF = 'helvetica', SERIF_STYLE = 'bold';
     try {
@@ -2451,7 +2642,7 @@ $('expPdf').onclick = async () => {
     catch (e) { pdf.setFont('helvetica','bold'); pdf.setFontSize(16); pdf.setTextColor(...NUIT); pdf.text('FIDAL NOTAIRES', 105, 18, { align: 'center' }); }
     pdf.setDrawColor(...NUIT); pdf.setLineWidth(0.35); pdf.line(10, 30, 200, 30);
     // ------- page de garde : titre, périmètre, plan satellite (photo aérienne actuelle, toutes les parcelles) -------
-    const SYN = matiereSynthese();
+    const SYN = matiereSynthese(LANGUE_EXPORT);
     const SOM = { page: 0, y: 0, pages: {}, fiches: [] };
     pdf.setTextColor(...NUIT); pdf.setFont(SERIF, SERIF_STYLE); pdf.setFontSize(23);
     pdf.text('Relevé des autorisations d\'urbanisme', 105, 46, { align: 'center' });
@@ -2561,7 +2752,7 @@ $('expPdf').onclick = async () => {
         ecrS(S.lourds.length > 3 ? L.top3 : L.tous, rub);
         for (const pt of S.top) {
           ecrS(pt.p, { gras: true, taille: 9, coul: NOIR, puce: COUL_S[pt.n] || ORANGE, petite: true, retrait: 5, apres: 0.3 });
-          ecrS(S.en ? pointEn(pt) : pt.t, { taille: 9, retrait: 5, apres: 2.2 });
+          ecrS(S.en ? EN(pt.t) : pt.t, { taille: 9, retrait: 5, apres: 2.2 });
         }
         if (S.autres) ecrS(L.autres(S.autres), { taille: 8.5, italique: true, coul: GRIS, apres: 3 });
         sy += 1.5;
@@ -2848,7 +3039,7 @@ $('expPdf').onclick = async () => {
       pdf.setFont('helvetica','normal');
       pdf.text('p. ' + p + ' / ' + nbPages, 198, 287.5, { align: 'right' });
     }
-    pdf.save(dateJour() + ' travaux-fiche.pdf');
+    pdf.save(dateJour() + (LANGUE_EXPORT === 'en' ? ' travaux-sheet-en.pdf' : ' travaux-fiche.pdf'));
   } catch(e) {
     alert('Échec de la génération PDF : ' + e.message);
   }
@@ -2860,7 +3051,9 @@ $('expWord').onclick = async () => {
   const btn = $('expWord');
   btn.disabled = true; btn.textContent = 'Génération…';
   try {
-    const D = window.docx;
+    const D0 = window.docx;
+    const D = LANGUE_EXPORT !== 'en' ? D0 : Object.assign(Object.create(D0), { TextRun: function (o) {
+      return new D0.TextRun(typeof o === 'string' ? EN(o) : (o && typeof o.text === 'string' ? Object.assign({}, o, { text: EN(o.text) }) : o)); } });
     const NUIT = '0F2238', CANARD = '33838B', ORANGE = 'B25F00', GRIS = '657D96', NOIR = '1A1A1A', CARMIN = 'A01040';
     const T = (texte, opts) => new D.TextRun(Object.assign({ text: texte, font: 'Segoe UI', size: 20, color: NOIR }, opts || {}));
     const P = (enfants, opts) => new D.Paragraph(Object.assign({ children: Array.isArray(enfants) ? enfants : [enfants] }, opts || {}));
@@ -2870,7 +3063,7 @@ $('expWord').onclick = async () => {
 
     // ------- page 1 : récapitulatif des parcelles (façon REDPAR) -------
     // ------- page de garde : titre, périmètre, plan satellite -------
-    const SYN = matiereSynthese();
+    const SYN = matiereSynthese(LANGUE_EXPORT);
     const CENTRE = D.AlignmentType.CENTER;
     const titreW = (texte, id, avant, saut) => new D.Paragraph({ pageBreakBefore: !!saut,
       border: { bottom: { style: D.BorderStyle.SINGLE, size: 8, color: NUIT, space: 3 } }, spacing: { before: avant == null ? 280 : avant, after: 120 }, keepNext: true,
@@ -2942,7 +3135,7 @@ $('expWord').onclick = async () => {
       if (S.top.length) {
         enfants.push(P(T(S.lourds.length > 3 ? L.top3 : L.tous, { size: 21, bold: true, color: NUIT }), { spacing: { after: 80 }, keepNext: true }));
         for (const pt of S.top)
-          enfants.push(P([ T('■ ', { size: 13, color: COUL_W[pt.n] || ORANGE }), T(pt.p + ' — ', { size: 18, bold: true }), T(S.en ? pointEn(pt) : pt.t, { size: 18 }) ], { spacing: { after: 70 } }));
+          enfants.push(P([ T('■ ', { size: 13, color: COUL_W[pt.n] || ORANGE }), T(pt.p + ' — ', { size: 18, bold: true }), T(S.en ? EN(pt.t) : pt.t, { size: 18 }) ], { spacing: { after: 70 } }));
         if (S.autres) enfants.push(P(T(L.autres(S.autres), { size: 16, italics: true, color: GRIS }), { spacing: { after: 120 } }));
       }
       if (S.actions.length) {
@@ -3119,7 +3312,7 @@ $('expWord').onclick = async () => {
       ] }) ] });
     const doc = new D.Document({ sections: [{ headers: { default: tete }, footers: { default: pied }, children: enfants }] });
     const blob = await D.Packer.toBlob(doc);
-    telecharger(blob, dateJour() + ' travaux-fiche.docx');
+    telecharger(blob, dateJour() + (LANGUE_EXPORT === 'en' ? ' travaux-sheet-en.docx' : ' travaux-fiche.docx'));
   } catch(e) {
     alert('Échec de la génération Word : ' + e.message);
   }
