@@ -1740,7 +1740,8 @@ function carteAutor(a){
   if (a.decision && a.decision.libelle) lg.push(['Décision de la Ville', ech(a.decision.libelle) + (a.decision.date ? ' — ' + fdate(a.decision.date) : '')]);
   if (a.source === 'Ville de Paris') {
     if (a.favorable && /^(PC|PA|PD)$/.test(a.type))
-      lg.push(['DAACT', '<span class="alerte-daact">non suivie par le fichier de la Ville de Paris' + (ageAut ? ' — autorisation ' + ageAut : '') + '</span>']);
+      lg.push(['DAACT', estAncien(a) ? 'non suivie par le fichier de la Ville de Paris' + (ageAut ? ' — autorisation ' + ageAut : '') + ', plus de ' + SEUIL_ANCIEN_ANS + ' ans : pour information'
+        : '<span class="alerte-daact">non suivie par le fichier de la Ville de Paris' + (ageAut ? ' — autorisation ' + ageAut : '') + '</span>']);
   } else
   lg.push(['DAACT', a.dates.daact ? fdate(a.dates.daact) :
     '<span class="alerte-daact">non renseignée dans Sitadel' +
@@ -2058,7 +2059,9 @@ function matiereExport(g){
       if (!au.dates.daact && daactUtile) {
         const ageAut = anciennete(au.dates.autorisation, au.anneeDepot);
         const ageDoc = anciennete(au.dates.chantier, null);
-        m.lignesA1.push({ t: 'Vigilance : DAACT non retrouvée — pièce à obtenir.' +
+        if (estAncien(au)) m.lignesA1.push({ t: 'Pour information : DAACT non retrouvée.' + (ageAut ? ' Autorisation délivrée ' + ageAut : '') +
+          ', soit plus de ' + SEUIL_ANCIEN_ANS + ' ans : pièce non réclamée en priorité.', niv: 'note' });
+        else m.lignesA1.push({ t: 'Vigilance : DAACT non retrouvée — pièce à obtenir.' +
           (ageAut ? ' Autorisation délivrée ' + ageAut : '') +
           (ageDoc ? ', chantier ouvert ' + ageDoc : '') + '.' +
           " Rappel : les délais courent de l'achèvement des travaux (prescriptions) et de la réception de la DAACT en mairie (contestation, R. 462-6 C. urb.) — non de la délivrance de l'autorisation.", niv: 'vigilance' });
@@ -2135,6 +2138,8 @@ function pointsAttention(){
         const au = v.au;
         // 28/12/2026 : même règle qu'à l'écran — dossier de la seule Ville de Paris : DAACT réclamée pour PC, PA, PD accordés seulement
         if (au.source === 'Ville de Paris' && !(au.favorable && /^(PC|PA|PD)$/.test(au.type))) continue;
+        // 29/12/2026 (JFD « ok ») : au-delà de SEUIL_ANCIEN_ANS, l'achèvement non retrouvé n'est plus un point d'attention (ligne d'information dans la fiche de la parcelle)
+        if (estAncien(au)) continue;
         const ageAut = anciennete(au.dates.autorisation, au.anneeDepot);
         const ageDoc = anciennete(au.dates.chantier, null);
         pts.push({ n: 'orange', p: titre, t: 'DAACT non retrouvée pour ' + au.type + ' ' + au.numero +
