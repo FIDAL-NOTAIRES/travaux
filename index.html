@@ -1283,7 +1283,7 @@ function dateTitre(au){
   if (au.anneeDepot) return { d: String(au.anneeDepot) + '-01-01', lib: String(au.anneeDepot), sorte: 'année de dépôt' };
   return { d: '', lib: 'date inconnue', sorte: '' };
 }
-/* Seuil « ancien » des demandes de pièces, À VALIDER PAR JFD : 15 ans depuis la date ci-dessus, soit les dix ans qui courent de
+/* Seuil « ancien » des demandes de pièces, VALIDÉ PAR JFD le 29/12/2026 (expliqué dans la fiche, rubrique des délais) : 15 ans depuis la date ci-dessus, soit les dix ans qui courent de
    l'achèvement (prescription administrative, action civile de la commune, garantie décennale) augmentés des cinq ans
    que peut durer la validité d'un permis avant que les travaux ne commencent. */
 const SEUIL_ANCIEN_ANS = 15;
@@ -1961,7 +1961,7 @@ const EN_EXACT = {
   "Relevé des autorisations d'urbanisme": "Record of planning authorisations", "et du bâti réel": "and of the actual buildings",
   "Commune": "Municipality", "N°": "No.", "Contenance": "Area", "Lieu-dit": "Locality", "Unité": "Unit",
   "Sommaire": "Contents", "Parcelles analysées": "Plots analysed", "Points d'attention et alertes": "Points of attention and alerts",
-  "Rappel des délais applicables": "Applicable time limits", "Fiches par parcelle": "Plot sheets",
+  "Information sur les délais de prescription": "Information on limitation periods", "Fiches par parcelle": "Plot sheets",
   "Document opposable": "Applicable document", "Servitudes (SUP)": "Public-utility easements (SUP)",
   "Parcelles de l'unité couvertes": "Plots of the unit covered", "Surface habitation créée": "Residential floor area created",
   "Surface locaux créée": "Non-residential floor area created", "Ouverture de chantier": "Start of works", "Décision de la Ville": "City decision",
@@ -2330,13 +2330,40 @@ function pointsAttention(){
   return pts;
 }
 
-/* Rappel des délais — textes vérifiés sur Légifrance le 20/08/2026 (addendum textes v1) */
-const DELAIS_EXPORT = [
-  'Action pénale (art. L. 480-4 C. urb.) : le délit d\'exécution de travaux sans autorisation ou en méconnaissance des prescriptions d\'une autorisation se prescrit par 6 ans à compter de l\'achèvement des travaux (art. 8 C. proc. pén.).',
-  'Prescription administrative (art. L. 421-9 C. urb.) : construction achevée depuis plus de 10 ans — le refus d\'autorisation ne peut plus être fondé sur l\'irrégularité initiale, sauf exceptions, notamment : aucun permis obtenu alors qu\'il était requis (5°), domaine public (4°), zones exposées d\'un PPRN (6°). Les travaux excédant un permis obtenu bénéficient de la prescription, mais restent pénalement punissables dans le délai de 6 ans.',
-  'Contestation de la conformité (art. R. 462-6 C. urb.) : 3 mois à compter de la réception de la DAACT en mairie, portés à 5 mois lorsqu\'un récolement est obligatoire (art. R. 462-7).',
-  'Déclaration fiscale (art. 1406 CGI) : 90 jours de la réalisation définitive — police distincte de l\'urbanisme.'
+/* Rappel des délais — textes vérifiés sur Légifrance le 20/08/2026 (addendum textes v1).
+   29/12/2026 (JFD, vocal) : la rubrique passe en TABLEAU à quatre colonnes, une ligne par risque (qui peut agir, délai, point de
+   départ, texte). AUCUNE date d'échéance n'est calculée (« on ne prend pas le risque » : l'achèvement manque souvent).
+   Sous le tableau : les exceptions de l'art. L. 421-9, puis la phrase qui explique le seuil de quinze ans (texte VALIDÉ à l'oral par JFD le 29/12/2026, à ne pas retoucher sans lui).
+   Chaque texte est donné en français puis en anglais ; l'anglais est versé dans EN_EXACT (cellule entière = clé exacte). */
+const DELAIS_ENTETE = [
+  ['Qui peut agir', 'Who may act'], ['Délai', 'Time limit'], ['Point de départ', 'Runs from'], ['Texte', 'Legal basis']
 ];
+const DELAIS_LIGNES = [
+  [ ['Le juge pénal — travaux exécutés sans autorisation ou en méconnaissance de l\'autorisation', 'The criminal court — works carried out without authorisation or in breach of the authorisation'],
+    ['6 ans', '6 years'],
+    ['L\'achèvement des travaux', 'Completion of the works'],
+    ['Art. L. 480-4 C. urb. ; art. 8 C. proc. pén.', 'Art. L. 480-4 of the Planning Code; art. 8 of the Code of Criminal Procedure'] ],
+  [ ['La mairie, saisie d\'une nouvelle demande d\'autorisation', 'The town hall, when dealing with a new application'],
+    ['10 ans — passé ce délai, le refus ne peut plus être fondé sur l\'irrégularité initiale, sauf exceptions (voir sous le tableau)', '10 years — after that, a refusal can no longer be based on the initial irregularity, subject to exceptions (see below the table)'],
+    ['L\'achèvement de la construction', 'Completion of the building'],
+    ['Art. L. 421-9 C. urb.', 'Art. L. 421-9 of the Planning Code'] ],
+  [ ['La mairie, pour contester la conformité des travaux', 'The town hall, to challenge the compliance of the works'],
+    ['3 mois, portés à 5 mois lorsqu\'un récolement est obligatoire', '3 months, extended to 5 months where an on-site inspection is mandatory'],
+    ['La réception de la DAACT en mairie', 'Receipt of the completion statement (DAACT) by the town hall'],
+    ['Art. R. 462-6 et R. 462-7 C. urb.', 'Art. R. 462-6 and R. 462-7 of the Planning Code'] ],
+  [ ['L\'administration fiscale — déclaration à souscrire par le propriétaire', 'The tax authorities — return to be filed by the owner'],
+    ['90 jours', '90 days'],
+    ['La réalisation définitive des travaux', 'Final completion of the works'],
+    ['Art. 1406 CGI — police distincte de l\'urbanisme', 'Art. 1406 of the General Tax Code — a regime separate from planning law'] ]
+];
+const DELAIS_NOTES = [
+  ['Exceptions à la règle des dix ans (art. L. 421-9 C. urb.), notamment : aucun permis obtenu alors qu\'il était requis (5°), domaine public (4°), zones exposées d\'un PPRN (6°). Les travaux excédant un permis obtenu bénéficient de la prescription, mais restent pénalement punissables dans le délai de 6 ans.',
+   'Exceptions to the ten-year rule (art. L. 421-9 of the Planning Code), in particular: no permit obtained although one was required (5°), public domain (4°), exposed zones of a natural-risk prevention plan (6°). Works exceeding a permit that was obtained benefit from the limitation, but remain punishable under criminal law within the 6-year period.'],
+  ['À titre indicatif, le seuil de quinze ans correspond au délai de dix ans à compter de l\'achèvement, augmenté de la durée de validité maximale d\'un permis, soit cinq ans. Ce seuil ne vaut pas garantie : au-delà, les autorisations restent mentionnées pour information, sous réserve des situations particulières prévues par les textes.',
+   'For guidance only, the fifteen-year threshold corresponds to the ten-year period running from completion, plus the maximum period of validity of a permit, i.e. five years. This threshold is not a guarantee: beyond it, authorisations are still mentioned for information, subject to the particular situations provided for by the legislation.'],
+  ['Ce tableau rappelle des délais ; il ne calcule aucune date d\'échéance.', 'This table sets out time limits; it does not calculate any expiry date.']
+];
+DELAIS_ENTETE.concat(DELAIS_NOTES, ...DELAIS_LIGNES).forEach(c => { EN_EXACT[c[0]] = c[1]; });
 
 const RESERVES_EXPORT = 'Réserves : Sitadel ne couvre ni le pré-2013, ni les DP sans création de surface, ni les refus — une absence de ligne est une question à poser en mairie, jamais une conclusion. Plan cadastral (murs) et photogrammétrie (débords compris) ne mesurent pas la même chose : écart de quelques % structurel ; seuil de 5 % provisoire, non calibré. Un écart se présente « à instruire », jamais comme une irrégularité. Certaines feuilles du plan cadastral sont décalées de plusieurs mètres par rapport à l\'orthophoto (calage du PCI feuille par feuille) : un contour visuellement déporté sur la photo n\'est pas une anomalie — comparer les formes, pas la superposition. Le Géoportail de l\'urbanisme ne contient que les documents et servitudes téléversés par les autorités compétentes : l\'absence d\'une servitude (notamment PPRN) n\'y vaut jamais absence de servitude — le règlement et ses annexes en mairie font foi. Document de travail interne — ne fait pas foi de la régularité des constructions. Sources : SDES / data.gouv.fr, IGN Géoplateforme et Géoportail de l\'urbanisme (Licence Ouverte).';
 
@@ -2477,12 +2504,12 @@ function matiereSynthese(lang){
   act(['pm1'], 'Vérifier le zonage réglementaire du plan de prévention des risques : ', 'Check the regulatory zoning of the risk prevention plan: ');
   if (pannes.length) actions.push(en ? 'Run the analysis again: at least one source did not respond.' : 'Relancer l\'analyse : au moins une source n\'a pas répondu.');
   const lib = en ? {
-    perimetre: 'Scope', top3: 'Main points of attention', tous: 'Items noted', actions: 'Actions to take', regime: 'Planning rules', chiffres: 'Key figures',
+    perimetre: 'Scope', top3: 'Points to watch', tous: 'Items noted', actions: 'Actions to take', regime: 'Planning rules', chiffres: 'Key figures',
     manque: 'What is still missing to conclude', toutRepondu: 'All the sources consulted responded.',
     autres: n => (n > 1 ? 'The ' + n + ' other items are' : 'The other item is') + ' set out in the section "Points of attention and alerts".',
     note: 'English version provided for convenience; the French text prevails. Data from the sources (descriptions of works, addresses, decisions) are reproduced as recorded.', etabli: 'Prepared on ' + jour + ' — internal working document.'
   } : {
-    perimetre: 'Périmètre', top3: 'Principaux points d\'attention', tous: 'Les points relevés', actions: 'Actions à mener', regime: 'Régime d\'urbanisme', chiffres: 'En chiffres',
+    perimetre: 'Périmètre', top3: 'Points de vigilance', tous: 'Les points relevés', actions: 'Actions à mener', regime: 'Régime d\'urbanisme', chiffres: 'En chiffres',
     manque: 'Ce qui manque encore pour conclure', toutRepondu: 'Toutes les sources consultées ont répondu.',
     autres: n => (n > 1 ? 'Les ' + n + ' autres points figurent' : 'L\'autre point figure') + ' dans la partie « Points d\'attention et alertes ».',
     note: null, etabli: 'Établie le ' + jour + ' — document de travail interne.'
@@ -2941,21 +2968,47 @@ $('expPdf').onclick = async () => {
       if (ty > 240) { pdf.addPage(); ty = 20; }
       SOM.pages.delais = pdf.getNumberOfPages();
       pdf.setFont('helvetica','bold'); pdf.setFontSize(10.5); pdf.setTextColor(...NUIT);
-      pdf.text('Rappel des délais applicables', GX - 2, ty);
+      pdf.text('Information sur les délais de prescription', GX - 2, ty);
       pdf.setDrawColor(...NUIT); pdf.setLineWidth(0.35); pdf.line(GX - 2, ty + 1.8, GX + 188, ty + 1.8);
       ty += 8.5;
-      for (const d of DELAIS_EXPORT) {
-        pdf.setFont('helvetica','normal'); pdf.setFontSize(7.8); pdf.setTextColor(...NOIR);
-        const lignesD = pdf.splitTextToSize(pdfTxt(d), 183);
-        if (ty + lignesD.length * 3.3 > 268) { pdf.addPage(); ty = 20; }
-        pdf.setFillColor(...CANARD); pdf.rect(GX, ty - 2.2, 2.2, 2.2, 'F');
-        pdf.text(lignesD, GX + 5, ty);
-        ty += lignesD.length * 3.3 + 2.4;
+      { // tableau des délais : quatre colonnes, une ligne par risque (29/12/2026)
+        const CD = [ { x: GX, w: 50 }, { x: GX + 54, w: 50 }, { x: GX + 108, w: 34 }, { x: GX + 146, w: 40 } ];
+        const enTeteD = () => {
+          pdf.setFillColor(...NUIT); pdf.rect(GX - 2, ty - 5, 190, 7.5, 'F');
+          pdf.setFont('helvetica','bold'); pdf.setFontSize(8.2); pdf.setTextColor(255,255,255);
+          DELAIS_ENTETE.forEach((c, k) => pdf.text(pdfTxt(c[0]), CD[k].x, ty));
+          ty += 7.2;
+        };
+        enTeteD();
+        let altD = false;
+        for (const l of DELAIS_LIGNES) {
+          pdf.setFont('helvetica','normal'); pdf.setFontSize(7.8);
+          const cel = l.map((c, k) => pdf.splitTextToSize(pdfTxt(c[0]), CD[k].w));
+          const hD = Math.max(...cel.map(x => x.length)) * 3.3 + 2.6;
+          if (ty + hD > 272) { pdf.addPage(); ty = 20; enTeteD(); altD = false; }
+          if (altD) { pdf.setFillColor(244,245,247); pdf.rect(GX - 2, ty - 3.4, 190, hD, 'F'); }
+          altD = !altD;
+          pdf.setFont('helvetica','normal'); pdf.setFontSize(7.8); pdf.setTextColor(...NOIR);
+          cel.forEach((x, k) => pdf.text(x, CD[k].x, ty));
+          ty += hD;
+        }
+        pdf.setDrawColor(218,223,228); pdf.setLineWidth(0.2); pdf.line(GX - 2, ty - 3.2, GX + 188, ty - 3.2);
+        ty += 2.4;
+        for (const n of DELAIS_NOTES) {
+          pdf.setFont('helvetica','normal'); pdf.setFontSize(7.4); pdf.setTextColor(...NOIR);
+          const lignesN = pdf.splitTextToSize(pdfTxt(n[0]), 183);
+          if (ty + lignesN.length * 3.15 > 272) { pdf.addPage(); ty = 20; }
+          pdf.setFillColor(...CANARD); pdf.rect(GX, ty - 2.1, 2.1, 2.1, 'F');
+          pdf.text(lignesN, GX + 5, ty, { lineHeightFactor: 1.15 });
+          ty += lignesN.length * 3.15 + 2.2;
+        }
       }
 
       pdf.setFont('helvetica','italic'); pdf.setFontSize(6.5); pdf.setTextColor(...GRIS);
       { // bloc réserves calé pour FINIR à 282 mm — jamais coupé à l'impression, jamais sur le pied de page
         const lignesR = pdf.splitTextToSize(pdfTxt(reservesExport()), 186);
+        // 29/12/2026 : le tableau des délais est plus haut que l'ancienne liste — les réserves passent à la page suivante si la place manque
+        if (ty + 2 > 282 - (lignesR.length - 1) * 2.9 - 2.5) pdf.addPage();
         pdf.text(lignesR, GX, 282 - (lignesR.length - 1) * 2.9);
       }
     }
@@ -3120,7 +3173,7 @@ $('expPdf').onclick = async () => {
       ligneSom('Executive summary', SOM.pages.exec, 0, true);
       ligneSom('Parcelles analysées', SOM.pages.parcelles, 0, true);
       ligneSom('Points d\'attention et alertes', SOM.pages.points, 0, true);
-      ligneSom('Rappel des délais applicables', SOM.pages.delais, 0, true);
+      ligneSom('Information sur les délais de prescription', SOM.pages.delais, 0, true);
       ligneSom('Fiches par parcelle', SOM.fiches.length ? SOM.fiches[0].page : 0, 0, true);
       SOM.fiches.slice(0, SOM_MAX).forEach(f => ligneSom(f.titre, f.page, 5, false));
       if (SOM.fiches.length > SOM_MAX)
@@ -3211,7 +3264,7 @@ $('expWord').onclick = async () => {
     enfants.push(lienW('Executive summary', 'exec'));
     enfants.push(lienW('Parcelles analysées', 'parcelles'));
     enfants.push(lienW('Points d’attention et alertes', 'points'));
-    enfants.push(lienW('Rappel des délais applicables', 'delais'));
+    enfants.push(lienW('Information sur les délais de prescription', 'delais'));
     if (SYN.titres.length) {
       enfants.push(lienW('Fiches par parcelle', 'fiche0'));
       SYN.titres.forEach((t, k) => enfants.push(lienW(t, 'fiche' + k, true)));
@@ -3291,10 +3344,18 @@ $('expWord').onclick = async () => {
       // ------- rappel des délais applicables (textes vérifiés — addendum du 20/08/2026) -------
       enfants.push(new D.Paragraph({
         border: { bottom: { style: D.BorderStyle.SINGLE, size: 8, color: NUIT, space: 3 } }, spacing: { before: 280, after: 100 },
-        children: [ new D.Bookmark({ id: 'delais', children: [ new D.TextRun({ text: 'Rappel des délais applicables', font: 'Segoe UI', size: 22, bold: true, color: NUIT }) ] }) ]
+        children: [ new D.Bookmark({ id: 'delais', children: [ new D.TextRun({ text: 'Information sur les délais de prescription', font: 'Segoe UI', size: 22, bold: true, color: NUIT }) ] }) ]
       }));
-      for (const d of DELAIS_EXPORT)
-        enfants.push(P([ T('■ ', { size: 16, color: CANARD }), T(d, { size: 16, color: NOIR }) ], { spacing: { after: 60 } }));
+      { // tableau des délais : quatre colonnes, une ligne par risque (29/12/2026)
+        const LD = [28, 30, 19, 23];
+        const celD = (tx, k, tete, fond) => new D.TableCell({ width: { size: LD[k], type: D.WidthType.PERCENTAGE }, shading: { fill: tete ? NUIT : fond },
+          margins: { top: 50, bottom: 50, left: 90, right: 90 }, children: [P(T(tx, { size: 16, bold: !!tete, color: tete ? 'FFFFFF' : NOIR }))] });
+        const rangsD = [ new D.TableRow({ tableHeader: true, cantSplit: true, children: DELAIS_ENTETE.map((c, k) => celD(c[0], k, true)) }) ];
+        DELAIS_LIGNES.forEach((l, n) => rangsD.push(new D.TableRow({ cantSplit: true, children: l.map((c, k) => celD(c[0], k, false, n % 2 ? 'F4F5F7' : 'FFFFFF')) })));
+        enfants.push(new D.Table({ width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: rangsD }));
+        DELAIS_NOTES.forEach((n, k) =>
+          enfants.push(P([ T('■ ', { size: 15, color: CANARD }), T(n[0], { size: 15, color: NOIR }) ], { spacing: { before: k ? 0 : 120, after: 60 } })));
+      }
 
       enfants.push(P(T(reservesExport(), { size: 14, italics: true, color: GRIS }), { spacing: { before: 240 } }));
     }
