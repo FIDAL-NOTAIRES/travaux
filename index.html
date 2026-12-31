@@ -770,7 +770,10 @@ const EMPRISES = (() => {
 
 /* ---------- 2 bis. MODULE RÉGIME (axe A2) — seul endroit qui connaît le GPU ----------
    Géoportail de l'urbanisme via API Carto (sans clé, CORS-OK — mêmes canaux qu'URBA) :
-   municipality (RNU), document opposable, zone-urba, assiette-sup-s (servitudes).
+   municipality (RNU), document opposable, zone-urba, secteur-cc, assiette-sup-s (servitudes).
+   31/12/2026 — carte communale : le Géoportail range ses secteurs dans la couche « secteur-cc »
+   (zone-urba y est vide). Sans elle, la fiche écrivait à tort « Aucun zonage téléversé ».
+   Libellés de TYPESECT : standard CNIG des cartes communales (table SECTEUR_CC).
    Contrat neutre ; échec explicite « régime indisponible — à retraiter ».
    Leçon du 21/08 (testé sur Noordpeene C 752) : un sommet du polygone peut porter sur la
    commune VOISINE (limite communale) — municipality et document s'interrogent donc sur un
@@ -800,14 +803,18 @@ const REGIME = (() => {
   };
 
   const TYPEZONE = { U: 'zone urbaine', AU: 'zone à urbaniser', A: 'zone agricole', N: 'zone naturelle' };
+  const TYPESECT = { '01': 'secteur ouvert à la construction', '02': 'secteur réservé aux activités',
+                     '03': 'secteur non ouvert à la construction, sauf exceptions prévues par la loi',
+                     '99': 'zone non couverte par la carte communale' };
 
   async function regimePourParcelle(parcelle, insee){
     const pt = turf.pointOnFeature(parcelle).geometry; // point intérieur garanti
     const geom = parcelle.geometry || parcelle;
-    const [mun, docs, zones, sups] = await Promise.all([
+    const [mun, docs, zones, secteurs, sups] = await Promise.all([
       parCommune(cacheMun, insee, () => enFile(() => couche('municipality', pt))),
       parCommune(cacheDoc, insee, () => enFile(() => couche('document', pt))),
       enFile(() => couche('zone-urba', geom)),
+      enFile(() => couche('secteur-cc', geom)),
       enFile(() => couche('assiette-sup-s', geom))
     ]);
     const documents = []; const dVus = new Set();
@@ -825,6 +832,16 @@ const REGIME = (() => {
       zonesN.push({ libelle: p.libelle || '?', libelong: p.libelong || '',
                     typezone: (p.typezone || '').toUpperCase(),
                     nature: TYPEZONE[(p.typezone || '').toUpperCase()] || '' });
+    }
+    for (const z of secteurs) {
+      const p = z.properties || {};
+      const lib = p.libelle || p.libelong || '?';
+      const cle = 'CC|' + lib + '|' + (p.partition || '');
+      if (zVus.has(cle)) continue; zVus.add(cle);
+      const sorte = TYPESECT[String(p.typesect || '').padStart(2, '0')] || '';
+      zonesN.push({ libelle: lib, libelong: (p.libelong && p.libelong !== lib) ? p.libelong : '',
+                    typezone: '', cc: true, typesect: String(p.typesect || ''),
+                    nature: 'carte communale' + (sorte ? ' — ' + sorte : '') });
     }
     const supsN = []; const sVus = new Set();
     for (const s of sups) {
@@ -1570,7 +1587,7 @@ function fiche(g){
     if (rg.documents.length)
       corps += '<div style="margin:2px 0 8px 4px;font-size:13.5px"><b>Document opposable :</b> ' + rg.documents.map(d => ech(d.type) + ' — ' + ech(d.titre)).join(' · ') + (rg.documents.length > 1 ? ' <span style="color:var(--carmin);font-weight:700">(plusieurs documents : parcelle en limite de partition, à vérifier)</span>' : '') + '</div>';
     for (const z of rg.zones)
-      corps += '<div style="margin:2px 0 6px 4px;font-size:13.5px"><b>Zone ' + ech(z.libelle) + '</b>' + (z.nature ? ' <span style="color:var(--bleugris)">(' + ech(z.nature) + ')</span>' : '') + (z.libelong ? ' — ' + ech(z.libelong) : '') + (g.unite && z.parcs.length < ag.parcs.length ? ' <span style="color:var(--canard)">[' + z.parcs.map(ech).join(', ') + ']</span>' : '') + '</div>';
+      corps += '<div style="margin:2px 0 6px 4px;font-size:13.5px"><b>' + (z.cc ? 'Secteur ' : 'Zone ') + ech(z.libelle) + '</b>' + (z.nature ? ' <span style="color:var(--bleugris)">(' + ech(z.nature) + ')</span>' : '') + (z.libelong ? ' — ' + ech(z.libelong) : '') + (g.unite && z.parcs.length < ag.parcs.length ? ' <span style="color:var(--canard)">[' + z.parcs.map(ech).join(', ') + ']</span>' : '') + '</div>';
     if (!rg.zones.length && rg.rnu === false && !rg.erreurs.length)
       corps += '<div style="margin:2px 0 6px 4px;font-size:13.5px;color:var(--bleugris)">Aucun zonage téléversé au GPU pour cette parcelle — règlement à vérifier en mairie.</div>';
     if (rg.sups.length) {
@@ -1682,9 +1699,14 @@ function fiche(g){
     // Croisements A2 × A3 — l'écart replacé dans le régime d'urbanisme (registre : constat)
     const ecartSignif = (ecart !== null && ecart > SEUIL_ECART) || (A < SURFACE_MIN && B >= SURFACE_MIN);
     const zonesAN = ag.regime.zones.length && ag.regime.zones.every(z => z.typezone === 'A' || z.typezone === 'N');
+    const secteursFermes = ag.regime.zones.length && ag.regime.zones.every(z => z.cc && z.typesect === '03');
+    if (ecartSignif && secteursFermes)
+      corps += '<div class="encadre enc-orange"><b>Croisement A2 × A3.</b>L\'écart d\'emprise se situe en ' + (ag.regime.zones.length > 1 ? 'secteurs ' : 'secteur ') +
+        ag.regime.zones.map(z => ech(z.libelle)).join(', ') +
+        ' de la carte communale, non ouvert à la construction : une régularisation éventuelle ne peut s\'apprécier qu\'au regard des exceptions prévues par la loi — à instruire en priorité.</div>';
     if (ecartSignif && zonesAN) {
       corps += '<div class="encadre enc-orange"><b>Croisement A2 × A3.</b>L\'écart d\'emprise se situe en ' +
-        ag.regime.zones.map(z => 'zone ' + ech(z.libelle) + (z.nature ? ' (' + ech(z.nature) + ')' : '')).join(', ') +
+        ag.regime.zones.map(z => (z.cc ? 'secteur ' : 'zone ') + ech(z.libelle) + (z.nature ? ' (' + ech(z.nature) + ')' : '')).join(', ') +
         ' : la constructibilité y est restreinte et une régularisation éventuelle s\'apprécie au regard du règlement de la zone — à instruire en priorité.</div>';
     }
     if (ecartSignif && ag.regime.pm1) {
@@ -2023,6 +2045,11 @@ const EN_REGLES = [
   ["Commune au règlement national d'urbanisme (RNU) — pas de document local opposable.", "Municipality under the national planning rules (RNU) — no enforceable local planning document."],
   [" (plusieurs documents : parcelle en limite de partition, à vérifier)", " (several documents: plot on a partition boundary, to be checked)"],
   ["Aucun zonage téléversé au GPU pour cette parcelle — règlement à vérifier en mairie.", "No zoning uploaded to the GPU for this plot — regulations to be checked with the town hall."],
+  [/^Secteur (.+? \(carte communale)/, 'Sector $1'],
+  ["carte communale — secteur ouvert à la construction", "carte communale (municipal map) — sector open to building"],
+  ["carte communale — secteur réservé aux activités", "carte communale (municipal map) — sector reserved for business activities"],
+  ["carte communale — secteur non ouvert à la construction, sauf exceptions prévues par la loi", "carte communale (municipal map) — sector not open to building, save the exceptions provided by law"],
+  ["carte communale — zone non couverte par la carte communale", "carte communale (municipal map) — area not covered by the map"],
   [/ · \+(\d+) autres/, ' · +$1 more'],
   ["Servitude PM1 (plan de prévention des risques) : si la construction est en zone du 1° du II de l'art. L. 562-1 C. env., l'exception du 6° de l'art. L. 421-9 C. urb. écarte la prescription administrative décennale — zonage réglementaire du plan à vérifier (mairie ou Géorisques).",
    "PM1 easement (risk prevention plan): if the building is in a zone under 1° of II of art. L. 562-1 of the Environment Code, the exception in 6° of art. L. 421-9 of the Planning Code excludes the ten-year administrative limitation — regulatory zoning of the plan to be checked (town hall or Géorisques)."],
@@ -2038,6 +2065,9 @@ const EN_REGLES = [
    "Cross-check A1 × A3: gap above the threshold AND no Sitadel authorisation since 2013 — if the additional building is recent and required a permit, the exclusion in 5° of art. L. 421-9 may prevent regularisation. Verification with the town hall is essential."],
   [/Croisement A1 × A3 : une autorisation récente figure dans Sitadel \((.+?)\) — l'écart peut relever du décalage de millésime\. À rapprocher des surfaces autorisées\./,
    'Cross-check A1 × A3: a recent authorisation appears in Sitadel ($1) — the gap may be due to a difference in data vintage. To be compared with the authorised floor areas.'],
+  [/Croisement A2 × A3 : l'écart d'emprise se situe en secteurs? (.+?) de la carte communale, non ouvert à la construction — une régularisation éventuelle ne peut s'apprécier qu'au regard des exceptions prévues par la loi\. À instruire en priorité\./,
+   'Cross-check A2 × A3: the footprint gap lies in sector $1 of the carte communale (municipal map), not open to building — any regularisation can only be assessed against the exceptions provided by law. To be reviewed as a priority.'],
+  [/ Secteur (.+?) de carte communale \(non ouvert à la construction\)\./, ' Sector $1 of the carte communale (not open to building).'],
   [/Croisement A2 × A3 : l'écart d'emprise se situe en (.+?) — constructibilité restreinte, régularisation éventuelle à apprécier au regard du règlement de la zone\. À instruire en priorité\./,
    'Cross-check A2 × A3: the footprint gap lies in $1 — restricted building rights, any regularisation to be assessed against the zone regulations. To be reviewed as a priority.'],
   [/Croisement A2 × A3 : l'écart d'emprise se situe dans l'assiette d'une servitude PM1 \(plan de prévention des risques\) — si le bâti excédentaire est en zone du 1° du II de L\. 562-1 C\. env\., l'exception 6° de L\. 421-9 C\. urb\. écarte la prescription administrative\. Zonage réglementaire du plan à vérifier en priorité\./,
@@ -2143,7 +2173,7 @@ function matiereExport(g){
       m.lignesA2.push({ niv: 'paire', label: 'Document opposable', val: rg.documents.map(d => d.type + ' — ' + d.titre).join(' · ') +
         (rg.documents.length > 1 ? ' (plusieurs documents : parcelle en limite de partition, à vérifier)' : '') });
     for (const z of rg.zones)
-      m.lignesA2.push({ niv: 'paire', label: 'Zone ' + z.libelle + (z.nature ? ' (' + z.nature + ')' : ''),
+      m.lignesA2.push({ niv: 'paire', label: (z.cc ? 'Secteur ' : 'Zone ') + z.libelle + (z.nature ? ' (' + z.nature + ')' : ''),
         val: (z.libelong || '—') + (g.unite && z.parcs.length < ag.parcs.length ? ' [' + z.parcs.join(', ') + ']' : '') });
     if (!rg.zones.length && rg.rnu === false && !rg.erreurs.length)
       m.lignesA2.push({ t: 'Aucun zonage téléversé au GPU pour cette parcelle — règlement à vérifier en mairie.', niv: 'note' });
@@ -2184,9 +2214,13 @@ function matiereExport(g){
     // croisements A2 × A3 (zone et servitudes du régime d'urbanisme)
     const ecartSignifX = (ec !== null && ec > SEUIL_ECART) || (A < SURFACE_MIN && B >= SURFACE_MIN);
     const zonesANX = ag.regime.zones.length && ag.regime.zones.every(z => z.typezone === 'A' || z.typezone === 'N');
+    if (ecartSignifX && ag.regime.zones.length && ag.regime.zones.every(z => z.cc && z.typesect === '03'))
+      m.croisA2.push("Croisement A2 × A3 : l'écart d'emprise se situe en " + (ag.regime.zones.length > 1 ? 'secteurs ' : 'secteur ') +
+        ag.regime.zones.map(z => z.libelle).join(', ') +
+        " de la carte communale, non ouvert à la construction — une régularisation éventuelle ne peut s'apprécier qu'au regard des exceptions prévues par la loi. À instruire en priorité.");
     if (ecartSignifX && zonesANX)
       m.croisA2.push("Croisement A2 × A3 : l'écart d'emprise se situe en " +
-        ag.regime.zones.map(z => 'zone ' + z.libelle + (z.nature ? ' (' + z.nature + ')' : '')).join(', ') +
+        ag.regime.zones.map(z => (z.cc ? 'secteur ' : 'zone ') + z.libelle + (z.nature ? ' (' + z.nature + ')' : '')).join(', ') +
         " — constructibilité restreinte, régularisation éventuelle à apprécier au regard du règlement de la zone. À instruire en priorité.");
     if (ecartSignifX && ag.regime.pm1)
       m.croisA2.push("Croisement A2 × A3 : l'écart d'emprise se situe dans l'assiette d'une servitude PM1 (plan de prévention des risques) — si le bâti excédentaire est en zone du 1° du II de L. 562-1 C. env., l'exception 6° de L. 421-9 C. urb. écarte la prescription administrative. Zonage réglementaire du plan à vérifier en priorité.");
@@ -2264,7 +2298,9 @@ function pointsAttention(){
       const A = ag.A, B = ag.B, ec = ag.ecart;
       // contexte de zone (croisement A2) accolé aux points d'écart
       const zAN = ag.regime.zones.length && ag.regime.zones.every(z => z.typezone === 'A' || z.typezone === 'N');
-      const ctxA2 = (zAN ? ' Zone ' + ag.regime.zones.map(z => z.libelle).join('/') + ' (agricole/naturelle, constructibilité restreinte).' : '')
+      const zCC = ag.regime.zones.length && ag.regime.zones.every(z => z.cc && z.typesect === '03');
+      const ctxA2 = (zCC ? ' Secteur ' + ag.regime.zones.map(z => z.libelle).join('/') + ' de carte communale (non ouvert à la construction).' : '')
+                  + (zAN ? ' Zone ' + ag.regime.zones.map(z => z.libelle).join('/') + ' (agricole/naturelle, constructibilité restreinte).' : '')
                   + (ag.regime.pm1 ? ' Assiette PPR (PM1) — exception 6° de L. 421-9 possible.' : '');
       if (A < SURFACE_MIN && B >= SURFACE_MIN)
         pts.push({ n: 'carmin', p: titre, t: 'Bâti visible en photogrammétrie (' + fnum(B) + " m²) sans bâti significatif au plan cadastral — à instruire." + ctxA2 });
